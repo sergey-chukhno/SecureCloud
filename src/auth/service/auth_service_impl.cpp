@@ -39,12 +39,13 @@ AuthServiceImpl::AuthServiceImpl(std::shared_ptr<ICredentialVerifier> credential
                                  std::shared_ptr<IDeviceManager> device_manager,
                                  std::shared_ptr<ICryptoDirectoryManager> crypto_directory_manager,
                                  std::shared_ptr<IPrekeyManager> prekey_manager,
-                                 std::shared_ptr<repository::IUserRepository> user_repository)
+                                 std::shared_ptr<repository::IUserRepository> user_repository,
+                                 std::shared_ptr<repository::IUserProfileRepository> user_profile_repository)
     : credential_verifier_(std::move(credential_verifier)), session_manager_(std::move(session_manager)),
       audit_publisher_(std::move(audit_publisher)), token_manager_(std::move(token_manager)),
       mfa_manager_(std::move(mfa_manager)), device_manager_(std::move(device_manager)),
       crypto_directory_manager_(std::move(crypto_directory_manager)), prekey_manager_(std::move(prekey_manager)),
-      user_repository_(std::move(user_repository)) {}
+      user_repository_(std::move(user_repository)), user_profile_repository_(std::move(user_profile_repository)) {}
 
 AuthServiceImpl::~AuthServiceImpl() = default;
 
@@ -669,11 +670,214 @@ void AuthServiceImpl::log_rpc_execution(std::string_view rpc_name, const ::grpc:
         std::chrono::duration_cast<std::chrono::milliseconds>(user_opt->created_at.time_since_epoch()).count());
     proto_user->set_updated_at_epoch_ms(
         std::chrono::duration_cast<std::chrono::milliseconds>(user_opt->updated_at.time_since_epoch()).count());
+    proto_user->set_allow_handle_discovery(true);
+
+    if (user_profile_repository_) {
+        try {
+            if (auto prof_opt = user_profile_repository_->find_by_user_id(*user_id_res); prof_opt.has_value()) {
+                proto_user->set_display_name(prof_opt->display_name);
+                proto_user->set_public_handle(prof_opt->public_handle);
+                proto_user->set_bio_status(prof_opt->bio_status);
+                proto_user->set_avatar_file_id(prof_opt->avatar_file_id);
+                proto_user->set_avatar_sha256(prof_opt->avatar_sha256);
+                proto_user->set_allow_handle_discovery(prof_opt->allow_handle_discovery);
+                proto_user->set_profile_version(prof_opt->version);
+                proto_user->set_updated_at_epoch_ms(
+                    std::chrono::duration_cast<std::chrono::milliseconds>(prof_opt->updated_at.time_since_epoch())
+                        .count());
+            }
+        } catch (const repository::RepositoryException& ex) {
+            auto status = ::grpc::Status(::grpc::StatusCode::INTERNAL, ex.what());
+            auto duration =
+                std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start);
+            log_rpc_execution("GetUser", context, status, duration);
+            return status;
+        }
+    }
 
     auto status = ::grpc::Status::OK;
     auto duration = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start);
     log_rpc_execution("GetUser", context, status, duration);
     return status;
+}
+
+::grpc::Status AuthServiceImpl::UpdateUserProfile(::grpc::ServerContext* context,
+                                                  const ::securecloud::auth::v1::UpdateUserProfileRequest* request,
+                                                  ::securecloud::auth::v1::UpdateUserProfileResponse* response) {
+    auto start = std::chrono::steady_clock::now();
+
+    if (!user_repository_ || !user_profile_repository_) {
+        auto status = ::grpc::Status(::grpc::StatusCode::UNIMPLEMENTED, "User profile repository not configured");
+        auto duration = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start);
+        log_rpc_execution("UpdateUserProfile", context, status, duration);
+        return status;
+    }
+
+    if (!request || !response) {
+        auto status = ::grpc::Status(::grpc::StatusCode::INVALID_ARGUMENT, "Request and response must not be null");
+        auto duration = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start);
+        log_rpc_execution("UpdateUserProfile", context, status, duration);
+        return status;
+    }
+
+    auto user_id_res = domain::Uuid::from_string(request->user_id());
+    if (!user_id_res.has_value()) {
+        auto status = ::grpc::Status(::grpc::StatusCode::INVALID_ARGUMENT, "Invalid user UUID format");
+        auto duration = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start);
+        log_rpc_execution("UpdateUserProfile", context, status, duration);
+        return status;
+    }
+
+    if (auto caller_uid = extract_caller_user_id(context); caller_uid.has_value() && *caller_uid != *user_id_res) {
+        auto status = ::grpc::Status(::grpc::StatusCode::PERMISSION_DENIED, "Cannot update another user's profile");
+        auto duration = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start);
+        log_rpc_execution("UpdateUserProfile", context, status, duration);
+        return status;
+    }
+
+    // Strict input bounds validation (AUTH-011)
+    constexpr std::size_t kMaxDisplayNameLen = 128;
+    constexpr std::size_t kMaxHandleLen = 64;
+    constexpr std::size_t kMaxBioLen = 512;
+    constexpr std::size_t kMaxAvatarIdLen = 128;
+    constexpr std::size_t kMaxSha256Len = 64;
+
+    if (request->display_name().size() > kMaxDisplayNameLen || request->public_handle().size() > kMaxHandleLen ||
+        request->bio_status().size() > kMaxBioLen || request->avatar_file_id().size() > kMaxAvatarIdLen ||
+        request->avatar_sha256().size() > kMaxSha256Len) {
+        auto status = ::grpc::Status(::grpc::StatusCode::INVALID_ARGUMENT, "Profile field exceeds maximum length");
+        auto duration = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start);
+        log_rpc_execution("UpdateUserProfile", context, status, duration);
+        return status;
+    }
+
+    auto user_opt = user_repository_->find_by_id(*user_id_res);
+    if (!user_opt.has_value()) {
+        auto status = ::grpc::Status(::grpc::StatusCode::NOT_FOUND, "User not found");
+        auto duration = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start);
+        log_rpc_execution("UpdateUserProfile", context, status, duration);
+        return status;
+    }
+
+    domain::UserProfileEntity entity;
+    entity.user_id = *user_id_res;
+    entity.display_name = request->display_name();
+    entity.public_handle = request->public_handle();
+    entity.bio_status = request->bio_status();
+    entity.avatar_file_id = request->avatar_file_id();
+    entity.avatar_sha256 = request->avatar_sha256();
+    entity.allow_handle_discovery = request->allow_handle_discovery();
+
+    try {
+        auto saved = user_profile_repository_->upsert_profile(entity, request->expected_version());
+
+        publish_audit_event(context,
+                            domain::AuditEvent::user_profile_updated(*user_id_res, extract_client_identity(context)));
+
+        auto* proto_user = response->mutable_user();
+        proto_user->set_user_id(user_opt->user_id.to_string());
+        proto_user->set_credential_identifier(user_opt->credential_identifier);
+        proto_user->set_account_status(user_opt->account_status == domain::AccountStatus::Active
+                                           ? securecloud::auth::v1::AccountStatus::ACCOUNT_STATUS_ACTIVE
+                                           : securecloud::auth::v1::AccountStatus::ACCOUNT_STATUS_DISABLED);
+        proto_user->set_created_at_epoch_ms(
+            std::chrono::duration_cast<std::chrono::milliseconds>(user_opt->created_at.time_since_epoch()).count());
+        proto_user->set_updated_at_epoch_ms(
+            std::chrono::duration_cast<std::chrono::milliseconds>(saved.updated_at.time_since_epoch()).count());
+        proto_user->set_display_name(saved.display_name);
+        proto_user->set_public_handle(saved.public_handle);
+        proto_user->set_bio_status(saved.bio_status);
+        proto_user->set_avatar_file_id(saved.avatar_file_id);
+        proto_user->set_avatar_sha256(saved.avatar_sha256);
+        proto_user->set_allow_handle_discovery(saved.allow_handle_discovery);
+        proto_user->set_profile_version(saved.version);
+
+        auto status = ::grpc::Status::OK;
+        auto duration = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start);
+        log_rpc_execution("UpdateUserProfile", context, status, duration);
+        return status;
+    } catch (const repository::DuplicateEntityException& ex) {
+        auto status = ::grpc::Status(::grpc::StatusCode::ALREADY_EXISTS, ex.what());
+        auto duration = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start);
+        log_rpc_execution("UpdateUserProfile", context, status, duration);
+        return status;
+    } catch (const repository::OptimisticLockException& ex) {
+        auto status = ::grpc::Status(::grpc::StatusCode::ABORTED, ex.what());
+        auto duration = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start);
+        log_rpc_execution("UpdateUserProfile", context, status, duration);
+        return status;
+    } catch (const repository::EntityNotFoundException& ex) {
+        auto status = ::grpc::Status(::grpc::StatusCode::NOT_FOUND, ex.what());
+        auto duration = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start);
+        log_rpc_execution("UpdateUserProfile", context, status, duration);
+        return status;
+    } catch (const repository::RepositoryException& ex) {
+        auto status = ::grpc::Status(::grpc::StatusCode::INTERNAL, ex.what());
+        auto duration = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start);
+        log_rpc_execution("UpdateUserProfile", context, status, duration);
+        return status;
+    }
+}
+
+::grpc::Status AuthServiceImpl::ListUserDirectory(::grpc::ServerContext* context,
+                                                  const ::securecloud::auth::v1::ListUserDirectoryRequest* request,
+                                                  ::securecloud::auth::v1::ListUserDirectoryResponse* response) {
+    auto start = std::chrono::steady_clock::now();
+
+    if (!user_profile_repository_) {
+        auto status = ::grpc::Status(::grpc::StatusCode::UNIMPLEMENTED, "User profile repository not configured");
+        auto duration = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start);
+        log_rpc_execution("ListUserDirectory", context, status, duration);
+        return status;
+    }
+
+    if (!request || !response) {
+        auto status = ::grpc::Status(::grpc::StatusCode::INVALID_ARGUMENT, "Request and response must not be null");
+        auto duration = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start);
+        log_rpc_execution("ListUserDirectory", context, status, duration);
+        return status;
+    }
+
+    try {
+        const std::size_t limit = request->limit() > 0 ? static_cast<std::size_t>(request->limit()) : 20U;
+        auto records = user_profile_repository_->search_directory(request->query(), limit);
+        for (const auto& rec : records) {
+            auto* proto_user = response->add_users();
+            proto_user->set_user_id(rec.user.user_id.to_string());
+            proto_user->set_credential_identifier(rec.user.credential_identifier);
+            proto_user->set_account_status(rec.user.account_status == domain::AccountStatus::Active
+                                               ? securecloud::auth::v1::AccountStatus::ACCOUNT_STATUS_ACTIVE
+                                               : securecloud::auth::v1::AccountStatus::ACCOUNT_STATUS_DISABLED);
+            proto_user->set_created_at_epoch_ms(
+                std::chrono::duration_cast<std::chrono::milliseconds>(rec.user.created_at.time_since_epoch()).count());
+            proto_user->set_updated_at_epoch_ms(
+                std::chrono::duration_cast<std::chrono::milliseconds>(rec.user.updated_at.time_since_epoch()).count());
+            proto_user->set_allow_handle_discovery(true);
+
+            if (rec.profile.has_value()) {
+                proto_user->set_display_name(rec.profile->display_name);
+                proto_user->set_public_handle(rec.profile->public_handle);
+                proto_user->set_bio_status(rec.profile->bio_status);
+                proto_user->set_avatar_file_id(rec.profile->avatar_file_id);
+                proto_user->set_avatar_sha256(rec.profile->avatar_sha256);
+                proto_user->set_allow_handle_discovery(rec.profile->allow_handle_discovery);
+                proto_user->set_profile_version(rec.profile->version);
+                proto_user->set_updated_at_epoch_ms(
+                    std::chrono::duration_cast<std::chrono::milliseconds>(rec.profile->updated_at.time_since_epoch())
+                        .count());
+            }
+        }
+
+        auto status = ::grpc::Status::OK;
+        auto duration = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start);
+        log_rpc_execution("ListUserDirectory", context, status, duration);
+        return status;
+    } catch (const repository::RepositoryException& ex) {
+        auto status = ::grpc::Status(::grpc::StatusCode::INTERNAL, ex.what());
+        auto duration = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start);
+        log_rpc_execution("ListUserDirectory", context, status, duration);
+        return status;
+    }
 }
 
 ::grpc::Status

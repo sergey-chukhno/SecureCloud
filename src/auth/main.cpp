@@ -11,6 +11,7 @@
 #include "auth/repository/mfa_repository.hpp"
 #include "auth/repository/refresh_token_repository.hpp"
 #include "auth/repository/session_repository.hpp"
+#include "auth/repository/user_profile_repository.hpp"
 #include "auth/repository/user_repository.hpp"
 #include "auth/service/audit_event_publisher.hpp"
 #include "auth/service/auth_service_impl.hpp"
@@ -119,6 +120,8 @@ int run_service() {
     std::shared_ptr<securecloud::auth::service::PrekeyManager> prekey_mgr;
     std::shared_ptr<securecloud::auth::service::IAuditEventPublisher> audit_publisher;
     std::unique_ptr<securecloud::auth::audit::AuthOutboxRelay> outbox_relay;
+    std::shared_ptr<securecloud::auth::repository::IUserRepository> user_repo;
+    std::shared_ptr<securecloud::auth::repository::IUserProfileRepository> user_profile_repo;
 
     if (pool) {
         auto outbox_repo = std::make_shared<securecloud::auth::repository::PostgresAuthOutboxRepository>(*pool);
@@ -137,7 +140,8 @@ int run_service() {
                 outbox_repo, std::move(audit_client), config.outbox_relay, config.producer_instance);
         }
 
-        auto user_repo = std::make_shared<securecloud::auth::repository::PostgresUserRepository>(*pool);
+        user_repo = std::make_shared<securecloud::auth::repository::PostgresUserRepository>(*pool);
+        user_profile_repo = std::make_shared<securecloud::auth::repository::PostgresUserProfileRepository>(*pool);
         auto device_repo = std::make_shared<securecloud::auth::repository::PostgresDeviceRepository>(*pool);
         auto public_key_repo =
             std::make_shared<securecloud::auth::repository::PostgresDevicePublicKeyRepository>(*pool);
@@ -181,7 +185,8 @@ int run_service() {
     // Instantiate AuthServiceImpl wired with domain verifier, session manager, audit publisher, token manager, MFA
     // manager, device manager, crypto directory manager, and prekey manager
     securecloud::auth::service::AuthServiceImpl auth_service(verifier, session_mgr, audit_publisher, token_mgr, mfa_mgr,
-                                                             device_mgr, crypto_directory_mgr, prekey_mgr);
+                                                             device_mgr, crypto_directory_mgr, prekey_mgr, user_repo,
+                                                             user_profile_repo);
 
     grpc::ServerBuilder builder;
     builder.AddListeningPort(server_address, server_creds);

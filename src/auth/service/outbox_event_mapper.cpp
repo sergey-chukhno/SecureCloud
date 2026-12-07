@@ -41,6 +41,7 @@ namespace {
     case domain::AuditEventType::DeviceAuthorized:
     case domain::AuditEventType::PrekeysUpdated:
     case domain::AuditEventType::SignedPrekeyRotated:
+    case domain::AuditEventType::UserProfileUpdated:
         return domain::OutboxSeverity::Info;
     }
     return domain::OutboxSeverity::Info;

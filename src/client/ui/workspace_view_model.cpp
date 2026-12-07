@@ -373,6 +373,38 @@ void WorkspaceViewModel::pollLiveSync() {
                 emit selectedConversationChanged();
             }
         }
+
+        bool profile_meta_changed = false;
+        for (const auto& pid : peer_ids) {
+            const auto lookup = app_.bootstrap().gateway().lookup_user_identity(pid);
+            if (lookup.is_error()) {
+                continue;
+            }
+            const auto& raw_handle = lookup.value().handle();
+            if (!raw_handle.empty()) {
+                QString qHandle = QString::fromStdString(raw_handle).trimmed();
+                if (!qHandle.startsWith(QLatin1Char('@'))) {
+                    qHandle.prepend(QLatin1Char('@'));
+                }
+                const auto it = peer_handle_cache_.find(pid.value());
+                if (it == peer_handle_cache_.end() || it->second != qHandle) {
+                    peer_handle_cache_[pid.value()] = qHandle;
+                    profile_meta_changed = true;
+                }
+                const QString uid_q = QString::fromStdString(pid.value());
+                for (auto& conv : conversations_) {
+                    if (!conv.isGroup && conv.peerUserId == uid_q && conv.peerHandle != qHandle) {
+                        conv.peerHandle = qHandle;
+                        profile_meta_changed = true;
+                    }
+                }
+            }
+        }
+        if (profile_meta_changed) {
+            emit conversationsChanged();
+            emit contactsChanged();
+            emit selectedConversationChanged();
+        }
     }
 }
 
@@ -516,6 +548,16 @@ void WorkspaceViewModel::hydrateFromLocalStore() {
                                 : (m.sender_display_name().empty() ? QString::fromStdString(m.sender_user_id().value())
                                                                    : QString::fromStdString(m.sender_display_name()));
                     const int prio = (m.priority() >= 1 && m.priority() <= 3) ? m.priority() : 1;
+
+                    if (domain::AvatarKeyEnvelope::is_avatar_key_envelope(m.encrypted_envelope_ref())) {
+                        if (!is_self) {
+                            if (const auto avOpt = domain::AvatarKeyEnvelope::deserialize(m.encrypted_envelope_ref());
+                                avOpt.has_value()) {
+                                ingestPeerAvatarKeyEnvelope(*avOpt);
+                            }
+                        }
+                        continue;
+                    }
 
                     if (domain::FileAttachmentKeyEnvelope::is_file_attachment_envelope(m.encrypted_envelope_ref())) {
                         const auto envOpt = domain::FileAttachmentKeyEnvelope::deserialize(m.encrypted_envelope_ref());
@@ -1024,7 +1066,9 @@ QVariantList WorkspaceViewModel::conversations() const {
         item.insert(QStringLiteral("conversationId"), conv.conversationId);
         item.insert(QStringLiteral("peerUserId"), conv.peerUserId);
         item.insert(QStringLiteral("peerDisplayName"), displayName);
-        item.insert(QStringLiteral("peerHandle"), conv.peerHandle);
+        item.insert(QStringLiteral("peerHandle"),
+                    conv.isGroup ? conv.peerHandle : peerHandleForUser(conv.peerUserId, conv.peerHandle));
+        item.insert(QStringLiteral("avatarUrl"), conv.isGroup ? QString() : peerAvatarUrlForUser(conv.peerUserId));
         item.insert(QStringLiteral("presence"), presence);
         item.insert(QStringLiteral("isVerified"), isVerified);
         item.insert(QStringLiteral("isBlocked"), isBlocked);
@@ -1092,7 +1136,8 @@ QVariantList WorkspaceViewModel::contacts() const {
         QVariantMap item;
         item.insert(QStringLiteral("userId"), conv.peerUserId);
         item.insert(QStringLiteral("displayName"), displayName);
-        item.insert(QStringLiteral("handle"), conv.peerHandle);
+        item.insert(QStringLiteral("handle"), peerHandleForUser(conv.peerUserId, conv.peerHandle));
+        item.insert(QStringLiteral("avatarUrl"), peerAvatarUrlForUser(conv.peerUserId));
         item.insert(QStringLiteral("presence"), presence);
         item.insert(QStringLiteral("isVerified"), isVerified);
         item.insert(QStringLiteral("isBlocked"), isBlocked);
@@ -1127,7 +1172,8 @@ QVariantList WorkspaceViewModel::contacts() const {
             QVariantMap item;
             item.insert(QStringLiteral("userId"), qUid);
             item.insert(QStringLiteral("displayName"), displayName);
-            item.insert(QStringLiteral("handle"), handle);
+            item.insert(QStringLiteral("handle"), peerHandleForUser(qUid, handle));
+            item.insert(QStringLiteral("avatarUrl"), peerAvatarUrlForUser(qUid));
             item.insert(QStringLiteral("presence"),
                         QString::fromUtf8(presenceSv.data(), static_cast<qsizetype>(presenceSv.size())));
             item.insert(QStringLiteral("isVerified"), c.is_verified());
@@ -1393,7 +1439,78 @@ QString WorkspaceViewModel::selectedPeerName() const {
 
 QString WorkspaceViewModel::selectedPeerHandle() const {
     const auto* conv = findConversation(selected_conversation_id_);
-    return conv ? conv->peerHandle : QString();
+    if (!conv) {
+        return {};
+    }
+    return conv->isGroup ? conv->peerHandle : peerHandleForUser(conv->peerUserId, conv->peerHandle);
+}
+
+QString WorkspaceViewModel::peerHandleForUser(const QString& userId, const QString& fallback) const {
+    const auto it = peer_handle_cache_.find(userId.trimmed().toStdString());
+    return (it != peer_handle_cache_.end() && !it->second.isEmpty()) ? it->second : fallback;
+}
+
+QString WorkspaceViewModel::selectedPeerAvatarUrl() const {
+    const auto* conv = findConversation(selected_conversation_id_);
+    if (!conv || conv->isGroup) {
+        return {};
+    }
+    return peerAvatarUrlForUser(conv->peerUserId);
+}
+
+QString WorkspaceViewModel::peerAvatarUrlForUser(const QString& userId) const {
+    const auto it = peer_avatar_urls_.find(userId.trimmed().toStdString());
+    return (it != peer_avatar_urls_.end()) ? it->second : QString();
+}
+
+void WorkspaceViewModel::ingestPeerAvatarKeyEnvelope(const domain::AvatarKeyEnvelope& env) {
+    if (env.owner_user_id.empty() || env.owner_user_id == localUserId().value()) {
+        return;
+    }
+    if (env.revoked) {
+        peer_avatar_urls_.erase(env.owner_user_id);
+        peer_avatar_sha256s_.erase(env.owner_user_id);
+        return;
+    }
+    const auto existing = peer_avatar_sha256s_.find(env.owner_user_id);
+    if (existing != peer_avatar_sha256s_.end() && existing->second == env.file_envelope.ciphertext_sha256 &&
+        peer_avatar_urls_.contains(env.owner_user_id)) {
+        return;
+    }
+
+    const auto bytes_res = app_.bootstrap().file_manager().download_and_decrypt_avatar_bytes(env.file_envelope);
+    if (bytes_res.is_error() || bytes_res.value().empty()) {
+        return;
+    }
+
+    const auto& raw = bytes_res.value();
+    QImage srcImg;
+    if (!srcImg.loadFromData(raw.data(), static_cast<int>(raw.size())) || srcImg.isNull()) {
+        return;
+    }
+
+    constexpr int kAvatarSize = 128;
+    const QImage scaled =
+        srcImg.scaled(kAvatarSize, kAvatarSize, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
+    const QImage cropped =
+        scaled.copy((scaled.width() - kAvatarSize) / 2, (scaled.height() - kAvatarSize) / 2, kAvatarSize, kAvatarSize);
+    QImage circular(kAvatarSize, kAvatarSize, QImage::Format_ARGB32_Premultiplied);
+    circular.fill(Qt::transparent);
+    QPainter painter(&circular);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    QPainterPath clipPath;
+    clipPath.addEllipse(0, 0, kAvatarSize, kAvatarSize);
+    painter.setClipPath(clipPath);
+    painter.drawImage(0, 0, cropped);
+    painter.end();
+
+    QByteArray pngBytes;
+    QBuffer buf(&pngBytes);
+    if (buf.open(QIODevice::WriteOnly) && circular.save(&buf, "PNG")) {
+        peer_avatar_urls_[env.owner_user_id] =
+            QStringLiteral("data:image/png;base64,%1").arg(QString::fromLatin1(pngBytes.toBase64()));
+        peer_avatar_sha256s_[env.owner_user_id] = env.file_envelope.ciphertext_sha256;
+    }
 }
 
 QString WorkspaceViewModel::selectedPeerPresence() const {
@@ -1634,6 +1751,9 @@ void WorkspaceViewModel::setDeliveryFailureSimulated(bool simulated) {
 QVariantList WorkspaceViewModel::activeMessages() const {
     QVariantList result;
     QString lastDateGroup;
+    const auto* activeConv = findConversation(selected_conversation_id_);
+    const QString directPeerAvatar =
+        (activeConv != nullptr && !activeConv->isGroup) ? peerAvatarUrlForUser(activeConv->peerUserId) : QString();
     for (const auto& msg : messages_) {
         if (msg.conversationId != selected_conversation_id_) {
             continue;
@@ -1645,6 +1765,10 @@ QVariantList WorkspaceViewModel::activeMessages() const {
         item.insert(QStringLiteral("messageId"), msg.messageId);
         item.insert(QStringLiteral("conversationId"), msg.conversationId);
         item.insert(QStringLiteral("senderName"), msg.senderName);
+        item.insert(QStringLiteral("senderAvatarUrl"),
+                    msg.isSelf
+                        ? profile_avatar_image_url_
+                        : (!directPeerAvatar.isEmpty() ? directPeerAvatar : peerAvatarUrlForUser(msg.senderName)));
         item.insert(QStringLiteral("isSelf"), msg.isSelf);
         item.insert(QStringLiteral("text"), msg.text);
         item.insert(QStringLiteral("timestampText"), msg.timestampText);
@@ -1903,6 +2027,20 @@ void WorkspaceViewModel::handleRealtimeEvent(const domain::RealtimeEvent& event)
                 const bool isSelf = (m.sender_user_id() == localUserId());
                 const auto stateSv = domain::to_string(m.delivery_state());
                 const QString stateStr = QString::fromUtf8(stateSv.data(), static_cast<qsizetype>(stateSv.size()));
+
+                if (domain::AvatarKeyEnvelope::is_avatar_key_envelope(m.encrypted_envelope_ref())) {
+                    if (!isSelf) {
+                        if (const auto avOpt = domain::AvatarKeyEnvelope::deserialize(m.encrypted_envelope_ref());
+                            avOpt.has_value()) {
+                            ingestPeerAvatarKeyEnvelope(*avOpt);
+                            emit conversationsChanged();
+                            emit contactsChanged();
+                            emit selectedConversationChanged();
+                            emit activeMessagesChanged();
+                        }
+                    }
+                    return;
+                }
 
                 if (domain::FileAttachmentKeyEnvelope::is_file_attachment_envelope(m.encrypted_envelope_ref())) {
                     const auto ingestRes = app_.bootstrap().file_manager().ingest_inbound_key_envelope_json(
@@ -3420,11 +3558,15 @@ void WorkspaceViewModel::hydrateSettingsAndProfile() {
     const auto localProfRes = app_.bootstrap().local_store().get_user_profile(selfUid);
     if (localProfRes.is_ok() && localProfRes.value().has_value()) {
         profile_ = *localProfRes.value();
-        profile_sync_status_text_ = QStringLiteral("Loaded Local Profile");
+        if (profile_sync_status_text_.isEmpty() || profile_sync_status_text_ == QStringLiteral("Local Profile")) {
+            profile_sync_status_text_ = QStringLiteral("Loaded Local Profile");
+        }
     } else if (const auto cachedProf = app_.bootstrap().settings_manager().cached_profile();
                cachedProf.has_value() && cachedProf->user_id == selfUid) {
         profile_ = *cachedProf;
-        profile_sync_status_text_ = QStringLiteral("Loaded Local Profile");
+        if (profile_sync_status_text_.isEmpty() || profile_sync_status_text_ == QStringLiteral("Local Profile")) {
+            profile_sync_status_text_ = QStringLiteral("Loaded Local Profile");
+        }
     } else {
         profile_ = domain::UserProfile{};
         profile_.user_id = selfUid;
@@ -3609,7 +3751,20 @@ bool WorkspaceViewModel::uploadAvatarImage(const QString& filePathOrUrl) {
                 QStringLiteral("data:image/png;base64,%1").arg(QString::fromLatin1(pngBytes.toBase64()));
         }
     }
-    profile_sync_status_text_ = QStringLiteral("Encrypted Avatar Uploaded Locally");
+    if (profile_.allow_handle_discovery) {
+        (void)app_.bootstrap().settings_manager().update_profile(profile_, true);
+    }
+    if (profile_share_avatar_with_contacts_) {
+        const auto bcast =
+            app_.bootstrap().settings_manager().broadcast_avatar_key_to_conversations(localUserId(), localDeviceId());
+        if (bcast.is_ok() && bcast.value() > 0U) {
+            profile_sync_status_text_ = QStringLiteral("Encrypted Avatar Shared (E2EE)");
+        } else {
+            profile_sync_status_text_ = QStringLiteral("Encrypted Avatar Uploaded");
+        }
+    } else {
+        profile_sync_status_text_ = QStringLiteral("Encrypted Avatar Uploaded Locally");
+    }
     emit profileSettingsChanged();
     return true;
 }
@@ -3619,6 +3774,19 @@ void WorkspaceViewModel::setProfileShareAvatarWithContacts(bool enabled) {
         return;
     }
     profile_share_avatar_with_contacts_ = enabled;
+    if (enabled && !profile_.avatar_file_id.empty()) {
+        const auto bcast =
+            app_.bootstrap().settings_manager().broadcast_avatar_key_to_conversations(localUserId(), localDeviceId());
+        if (bcast.is_ok() && bcast.value() > 0U) {
+            profile_sync_status_text_ = QStringLiteral("Encrypted Avatar Shared (E2EE)");
+        }
+    } else if (!enabled) {
+        const auto rev = app_.bootstrap().settings_manager().broadcast_avatar_revocation_to_conversations(
+            localUserId(), localDeviceId());
+        if (rev.is_ok() && rev.value() > 0U) {
+            profile_sync_status_text_ = QStringLiteral("Avatar Hidden from Contacts");
+        }
+    }
     emit profileSettingsChanged();
 }
 

@@ -25,6 +25,18 @@ class IAuthClient {
     virtual Result<securecloud::auth::v1::GetUserResponse> get_user(const securecloud::auth::v1::GetUserRequest& req,
                                                                     ClientCallContext& ctx) = 0;
 
+    virtual Result<securecloud::auth::v1::UpdateUserProfileResponse>
+    update_user_profile(const securecloud::auth::v1::UpdateUserProfileRequest& /*req*/, ClientCallContext& /*ctx*/) {
+        return DependencyError::from_grpc_status(
+            ::grpc::Status(::grpc::StatusCode::UNIMPLEMENTED, "update_user_profile not implemented"));
+    }
+
+    virtual Result<securecloud::auth::v1::ListUserDirectoryResponse>
+    list_user_directory(const securecloud::auth::v1::ListUserDirectoryRequest& /*req*/, ClientCallContext& /*ctx*/) {
+        return DependencyError::from_grpc_status(
+            ::grpc::Status(::grpc::StatusCode::UNIMPLEMENTED, "list_user_directory not implemented"));
+    }
+
     virtual Result<securecloud::auth::v1::RegisterDeviceResponse>
     register_device(const securecloud::auth::v1::RegisterDeviceRequest& req, ClientCallContext& ctx) = 0;
 

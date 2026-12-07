@@ -35,7 +35,8 @@ enum class AuditEventType {
     PrekeysUpdated,
     SignedPrekeyRotated,
     PrekeyInventoryLow,
-    PrekeyInventoryExhausted
+    PrekeyInventoryExhausted,
+    UserProfileUpdated
 };
 
 [[nodiscard]] inline constexpr std::string_view to_string(AuditEventType type) noexcept {
@@ -86,6 +87,8 @@ enum class AuditEventType {
         return "auth.device.prekey_inventory_low";
     case AuditEventType::PrekeyInventoryExhausted:
         return "auth.device.prekey_inventory_exhausted";
+    case AuditEventType::UserProfileUpdated:
+        return "auth.user.profile_updated";
     }
     return "auth.unknown";
 }
@@ -440,6 +443,16 @@ struct AuditEvent {
         ev.user_id = user_id;
         ev.device_id = device_id;
         ev.failure_reason = "REMAINING_COUNT=0";
+        ev.client_ip = client_ip.empty() ? "unknown" : std::string(client_ip);
+        return ev;
+    }
+
+    static AuditEvent user_profile_updated(const Uuid& user_id, std::string_view client_ip = "unknown") {
+        AuditEvent ev;
+        ev.event_id = Uuid::generate_v7();
+        ev.event_type = AuditEventType::UserProfileUpdated;
+        ev.timestamp = std::chrono::system_clock::now();
+        ev.user_id = user_id;
         ev.client_ip = client_ip.empty() ? "unknown" : std::string(client_ip);
         return ev;
     }

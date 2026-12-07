@@ -360,6 +360,16 @@ ClientResult<domain::UserProfile> SettingsManager::upload_encrypted_avatar(const
     profile.avatar_sha256 = domain::normalize_hex_lower(upload_res.value().record.ciphertext_sha256);
     profile.updated_at_ms = current_unix_ms();
 
+    std::optional<domain::AvatarKeyEnvelope> avatar_key_env;
+    if (upload_res.value().key_envelope.has_value()) {
+        domain::AvatarKeyEnvelope env;
+        env.owner_user_id = user_id.value();
+        env.file_envelope = *upload_res.value().key_envelope;
+        const std::string secret_key_name = "profile_avatar_key_envelope:" + user_id.value();
+        (void)secure_storage_.store_secret(secret_key_name, SecretString(env.serialize()));
+        avatar_key_env = std::move(env);
+    }
+
     const auto save_res = local_store_.save_user_profile(profile);
     if (save_res.is_error()) {
         return ClientResult<domain::UserProfile>::error(save_res.error());
@@ -368,8 +378,120 @@ ClientResult<domain::UserProfile> SettingsManager::upload_encrypted_avatar(const
     {
         std::lock_guard<std::mutex> lock(mutex_);
         cached_profile_ = profile;
+        if (avatar_key_env.has_value()) {
+            cached_avatar_key_envelope_ = std::move(avatar_key_env);
+        }
     }
     return ClientResult<domain::UserProfile>::ok(std::move(profile));
+}
+
+ClientResult<std::size_t> SettingsManager::broadcast_avatar_key_to_conversations(const domain::UserId& user_id,
+                                                                                 const domain::DeviceId& device_id) {
+    if (user_id.empty() || device_id.empty()) {
+        return ClientResult<std::size_t>::error(
+            ClientError::validation("User ID and device ID are required to broadcast avatar key"));
+    }
+
+    MessagingManager* mm = nullptr;
+    std::optional<domain::AvatarKeyEnvelope> env_opt;
+    std::string sender_display_name = user_id.value();
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        mm = messaging_manager_;
+        if (cached_avatar_key_envelope_.has_value() && cached_avatar_key_envelope_->owner_user_id == user_id.value()) {
+            env_opt = cached_avatar_key_envelope_;
+        }
+        if (cached_profile_.has_value() && cached_profile_->user_id == user_id &&
+            !cached_profile_->display_name.empty()) {
+            sender_display_name = cached_profile_->display_name;
+        }
+    }
+
+    if (mm == nullptr) {
+        return ClientResult<std::size_t>::ok(0U);
+    }
+
+    if (!env_opt.has_value()) {
+        const std::string secret_key_name = "profile_avatar_key_envelope:" + user_id.value();
+        const auto secret_res = secure_storage_.get_secret(secret_key_name);
+        if (secret_res.is_ok()) {
+            env_opt = domain::AvatarKeyEnvelope::deserialize(secret_res.value().expose_unredacted_secret());
+            if (env_opt.has_value()) {
+                std::lock_guard<std::mutex> lock(mutex_);
+                cached_avatar_key_envelope_ = env_opt;
+            }
+        }
+    }
+
+    if (!env_opt.has_value()) {
+        return ClientResult<std::size_t>::ok(0U);
+    }
+
+    const auto convs_res = local_store_.list_conversations();
+    if (convs_res.is_error()) {
+        return ClientResult<std::size_t>::error(convs_res.error());
+    }
+
+    const std::string serialized_env = env_opt->serialize();
+    std::size_t broadcast_count = 0U;
+    for (const auto& conv : convs_res.value()) {
+        if (conv.conversation_id().empty() || conv.conversation_id().value().rfind("profile-avatar:", 0) == 0) {
+            continue;
+        }
+        const auto stage_res = mm->stage_outbound_message(conv.conversation_id(), user_id, device_id, serialized_env, 1,
+                                                          sender_display_name);
+        if (stage_res.is_ok()) {
+            ++broadcast_count;
+        }
+    }
+    return ClientResult<std::size_t>::ok(broadcast_count);
+}
+
+ClientResult<std::size_t>
+SettingsManager::broadcast_avatar_revocation_to_conversations(const domain::UserId& user_id,
+                                                              const domain::DeviceId& device_id) {
+    if (user_id.empty() || device_id.empty()) {
+        return ClientResult<std::size_t>::error(
+            ClientError::validation("User ID and device ID are required to broadcast avatar revocation"));
+    }
+
+    MessagingManager* mm = nullptr;
+    std::string sender_display_name = user_id.value();
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        mm = messaging_manager_;
+        if (cached_profile_.has_value() && cached_profile_->user_id == user_id &&
+            !cached_profile_->display_name.empty()) {
+            sender_display_name = cached_profile_->display_name;
+        }
+    }
+
+    if (mm == nullptr) {
+        return ClientResult<std::size_t>::ok(0U);
+    }
+
+    const auto convs_res = local_store_.list_conversations();
+    if (convs_res.is_error()) {
+        return ClientResult<std::size_t>::error(convs_res.error());
+    }
+
+    domain::AvatarKeyEnvelope revoke_env;
+    revoke_env.owner_user_id = user_id.value();
+    revoke_env.revoked = true;
+    const std::string serialized_env = revoke_env.serialize();
+
+    std::size_t broadcast_count = 0U;
+    for (const auto& conv : convs_res.value()) {
+        if (conv.conversation_id().empty() || conv.conversation_id().value().rfind("profile-avatar:", 0) == 0) {
+            continue;
+        }
+        const auto stage_res = mm->stage_outbound_message(conv.conversation_id(), user_id, device_id, serialized_env, 1,
+                                                          sender_display_name);
+        if (stage_res.is_ok()) {
+            ++broadcast_count;
+        }
+    }
+    return ClientResult<std::size_t>::ok(broadcast_count);
 }
 
 std::optional<domain::UserProfile> SettingsManager::cached_profile() const {
@@ -547,6 +669,7 @@ void SettingsManager::wipe_volatile_state() noexcept {
     std::lock_guard<std::mutex> lock(mutex_);
     cached_settings_ = domain::UserSettings{};
     cached_profile_.reset();
+    cached_avatar_key_envelope_.reset();
     pending_recovery_phrase_.reset();
     pending_recovery_challenge_.reset();
     config_.proxy_password = SecretString("");

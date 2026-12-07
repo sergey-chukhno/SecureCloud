@@ -341,4 +341,67 @@ bool FileAttachmentKeyEnvelope::is_file_attachment_envelope(std::string_view pay
     return it != j.end() && it->is_string() && it->get<std::string>() == kEnvelopeType;
 }
 
+std::string AvatarKeyEnvelope::serialize() const {
+    if (revoked) {
+        nlohmann::json j;
+        j["type"] = std::string(kEnvelopeType);
+        j["version"] = kSchemaVersion;
+        j["owner_user_id"] = owner_user_id;
+        j["revoked"] = true;
+        return j.dump();
+    }
+    nlohmann::json j = nlohmann::json::parse(file_envelope.serialize());
+    j["type"] = std::string(kEnvelopeType);
+    j["version"] = kSchemaVersion;
+    j["owner_user_id"] = owner_user_id;
+    j["revoked"] = false;
+    return j.dump();
+}
+
+std::optional<AvatarKeyEnvelope> AvatarKeyEnvelope::deserialize(std::string_view json_str) {
+    try {
+        auto j = nlohmann::json::parse(json_str);
+        if (!j.is_object()) {
+            return std::nullopt;
+        }
+        std::string type_str;
+        uint32_t version{0};
+        std::string owner_id;
+        if (!extract_required_nonempty_string(j, "type", type_str) || type_str != kEnvelopeType ||
+            !extract_required_u32(j, "version", version) || version != kSchemaVersion ||
+            !extract_required_nonempty_string(j, "owner_user_id", owner_id)) {
+            return std::nullopt;
+        }
+        if (const auto rev_it = j.find("revoked"); rev_it != j.end() && rev_it->is_boolean() && rev_it->get<bool>()) {
+            AvatarKeyEnvelope out;
+            out.owner_user_id = std::move(owner_id);
+            out.revoked = true;
+            return out;
+        }
+        // Validate embedded file attachment key fields using FileAttachmentKeyEnvelope::deserialize
+        j["type"] = std::string(FileAttachmentKeyEnvelope::kEnvelopeType);
+        j["version"] = FileAttachmentKeyEnvelope::kSchemaVersion;
+        auto file_env_opt = FileAttachmentKeyEnvelope::deserialize(j.dump());
+        if (!file_env_opt.has_value()) {
+            return std::nullopt;
+        }
+        AvatarKeyEnvelope out;
+        out.owner_user_id = std::move(owner_id);
+        out.revoked = false;
+        out.file_envelope = std::move(*file_env_opt);
+        return out;
+    } catch (...) {
+        return std::nullopt;
+    }
+}
+
+bool AvatarKeyEnvelope::is_avatar_key_envelope(std::string_view payload) noexcept {
+    const auto j = nlohmann::json::parse(payload, nullptr, false);
+    if (j.is_discarded() || !j.is_object()) {
+        return false;
+    }
+    const auto it = j.find("type");
+    return it != j.end() && it->is_string() && it->get<std::string>() == kEnvelopeType;
+}
+
 } // namespace securecloud::client::domain

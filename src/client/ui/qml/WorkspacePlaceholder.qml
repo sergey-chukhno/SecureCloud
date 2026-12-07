@@ -348,6 +348,7 @@ Rectangle {
                                     SCAvatar {
                                         userId: modelData.peerUserId || modelData.userId || "peer"
                                         displayName: modelData.peerDisplayName || modelData.displayName || "Peer"
+                                        imageUrl: modelData.avatarUrl || ""
                                         size: 40
                                         presence: modelData.presence || "Offline"
                                     }
@@ -654,6 +655,7 @@ Rectangle {
                         SCAvatar {
                             userId: workspaceRoot.wvm ? workspaceRoot.wvm.selectedPeerUserId : "peer"
                             displayName: workspaceRoot.wvm ? workspaceRoot.wvm.selectedPeerName : "Peer"
+                            imageUrl: workspaceRoot.wvm ? workspaceRoot.wvm.selectedPeerAvatarUrl : ""
                             size: 38
                             presence: workspaceRoot.wvm ? workspaceRoot.wvm.selectedPeerPresence : "Online"
                         }
@@ -1105,6 +1107,7 @@ Rectangle {
                                     visible: !modelData.isSelf
                                     userId: modelData.senderName || "peer"
                                     displayName: modelData.senderName || "Peer"
+                                    imageUrl: modelData.senderAvatarUrl || ""
                                     size: 28
                                     presence: ""
                                     Layout.alignment: Qt.AlignTop
@@ -1474,9 +1477,14 @@ Rectangle {
                                     userId: (workspaceRoot.avm && workspaceRoot.avm.currentUser !== "")
                                             ? workspaceRoot.avm.currentUser
                                             : "operator"
-                                    displayName: (workspaceRoot.avm && workspaceRoot.avm.currentUser !== "")
-                                                 ? workspaceRoot.avm.currentUser
-                                                 : "You"
+                                    displayName: (workspaceRoot.wvm && workspaceRoot.wvm.profileDisplayName !== "")
+                                                 ? workspaceRoot.wvm.profileDisplayName
+                                                 : ((workspaceRoot.avm && workspaceRoot.avm.currentUser !== "")
+                                                    ? workspaceRoot.avm.currentUser
+                                                    : "You")
+                                    imageUrl: (workspaceRoot.wvm && workspaceRoot.wvm.profileAvatarImageUrl !== "")
+                                              ? workspaceRoot.wvm.profileAvatarImageUrl
+                                              : (modelData.senderAvatarUrl || "")
                                     size: 28
                                     presence: ""
                                     Layout.alignment: Qt.AlignTop
@@ -2578,6 +2586,7 @@ Rectangle {
                     SCAvatar {
                         userId: workspaceRoot.wvm ? workspaceRoot.wvm.selectedPeerUserId : "peer"
                         displayName: workspaceRoot.wvm ? workspaceRoot.wvm.selectedPeerName : "Peer"
+                        imageUrl: workspaceRoot.wvm ? workspaceRoot.wvm.selectedPeerAvatarUrl : ""
                         size: 72
                         presence: workspaceRoot.wvm ? workspaceRoot.wvm.selectedPeerPresence : "Online"
                         Layout.alignment: Qt.AlignHCenter

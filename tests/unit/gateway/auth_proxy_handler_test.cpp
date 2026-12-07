@@ -646,6 +646,9 @@ TEST_F(AuthProxyHandlerTest, RegisterRoutesRegistersAllAuthRoutes) {
     // POST /api/v1/auth/refresh
     // POST /api/v1/auth/revoke
     // GET /api/v1/users/me
+    // PUT /api/v1/users/me
+    // GET /api/v1/users/directory
+    // GET /api/v1/users/:user_id
     // POST /api/v1/devices
     // GET /api/v1/users/:user_id/devices/crypto-directory
     // GET /api/v1/devices/:device_id/crypto-identity
@@ -664,7 +667,7 @@ TEST_F(AuthProxyHandlerTest, RegisterRoutesRegistersAllAuthRoutes) {
     // POST /api/v1/devices/:device_id/authorize
     // DELETE /api/v1/devices/:device_id
     // POST /api/v1/devices/:device_id/revoke
-    EXPECT_EQ(router.route_count(), 22);
+    EXPECT_EQ(router.route_count(), 25);
 }
 
 TEST_F(AuthProxyHandlerTest, GetDeviceCryptoDirectorySuccess) {

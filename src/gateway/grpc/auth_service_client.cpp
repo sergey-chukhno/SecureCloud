@@ -87,6 +87,34 @@ AuthServiceClient::get_user(const securecloud::auth::v1::GetUserRequest& req, Cl
     return resp;
 }
 
+Result<securecloud::auth::v1::UpdateUserProfileResponse>
+AuthServiceClient::update_user_profile(const securecloud::auth::v1::UpdateUserProfileRequest& req,
+                                       ClientCallContext& ctx) {
+    if (!stub_) {
+        return null_stub_error();
+    }
+    securecloud::auth::v1::UpdateUserProfileResponse resp;
+    auto status = stub_->UpdateUserProfile(&ctx.raw_context(), req, &resp);
+    if (!status.ok()) {
+        return DependencyError::from_grpc_status(status);
+    }
+    return resp;
+}
+
+Result<securecloud::auth::v1::ListUserDirectoryResponse>
+AuthServiceClient::list_user_directory(const securecloud::auth::v1::ListUserDirectoryRequest& req,
+                                       ClientCallContext& ctx) {
+    if (!stub_) {
+        return null_stub_error();
+    }
+    securecloud::auth::v1::ListUserDirectoryResponse resp;
+    auto status = stub_->ListUserDirectory(&ctx.raw_context(), req, &resp);
+    if (!status.ok()) {
+        return DependencyError::from_grpc_status(status);
+    }
+    return resp;
+}
+
 Result<securecloud::auth::v1::RegisterDeviceResponse>
 AuthServiceClient::register_device(const securecloud::auth::v1::RegisterDeviceRequest& req, ClientCallContext& ctx) {
     if (!stub_) {

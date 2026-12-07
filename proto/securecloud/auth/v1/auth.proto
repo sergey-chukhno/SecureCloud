@@ -53,7 +53,7 @@ enum PrekeyExhaustionState {
 // Domain Entity Messages
 // ============================================================================
 
-// User represents the public account identity and lifecycle state.
+// User represents the public account identity, lifecycle state, and optional public profile (AUTH-011).
 // user_id is a canonical lowercase RFC 4122 UUIDv4/UUIDv7 string.
 message User {
     string user_id = 1;
@@ -61,6 +61,13 @@ message User {
     AccountStatus account_status = 3;
     int64 created_at_epoch_ms = 4;
     int64 updated_at_epoch_ms = 5;
+    string display_name = 6;
+    string public_handle = 7;
+    string bio_status = 8;
+    string avatar_file_id = 9;
+    string avatar_sha256 = 10;
+    bool allow_handle_discovery = 11;
+    uint64 profile_version = 12;
 }
 
 // Device represents an enrolled user device endpoint.
@@ -171,6 +178,32 @@ message GetUserRequest {
 
 message GetUserResponse {
     User user = 1;
+}
+
+// UpdateUserProfile updates the authenticated user's public profile fields (AUTH-011).
+message UpdateUserProfileRequest {
+    string user_id = 1;
+    string display_name = 2;
+    string public_handle = 3;
+    string bio_status = 4;
+    string avatar_file_id = 5;
+    string avatar_sha256 = 6;
+    bool allow_handle_discovery = 7;
+    uint64 expected_version = 8; // 0 = unconditional upsert; > 0 enforces optimistic concurrency
+}
+
+message UpdateUserProfileResponse {
+    User user = 1;
+}
+
+// ListUserDirectory searches discoverable user profiles by handle, display name, or identifier (AUTH-011).
+message ListUserDirectoryRequest {
+    string query = 1;
+    int32 limit = 2;
+}
+
+message ListUserDirectoryResponse {
+    repeated User users = 1;
 }
 
 // GetDevice retrieves details for a registered device.
@@ -377,6 +410,8 @@ service AuthService {
     rpc RevokeSession(RevokeSessionRequest) returns (RevokeSessionResponse);
 
     rpc GetUser(GetUserRequest) returns (GetUserResponse);
+    rpc UpdateUserProfile(UpdateUserProfileRequest) returns (UpdateUserProfileResponse);
+    rpc ListUserDirectory(ListUserDirectoryRequest) returns (ListUserDirectoryResponse);
     rpc GetDevice(GetDeviceRequest) returns (GetDeviceResponse);
     rpc ListUserDevices(ListUserDevicesRequest) returns (ListUserDevicesResponse);
 

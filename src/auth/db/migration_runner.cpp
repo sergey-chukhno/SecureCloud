@@ -159,6 +159,29 @@ CREATE INDEX IF NOT EXISTS idx_auth_outbox_cleanup
     WHERE status = 'PUBLISHED';
 )SQL";
 
+constexpr std::string_view kV006Sql = R"SQL(
+CREATE TABLE IF NOT EXISTS user_profiles (
+    user_id UUID PRIMARY KEY REFERENCES users(user_id) ON DELETE CASCADE,
+    display_name TEXT NOT NULL DEFAULT '',
+    public_handle TEXT NOT NULL DEFAULT '',
+    bio_status TEXT NOT NULL DEFAULT '',
+    avatar_file_id TEXT NOT NULL DEFAULT '',
+    avatar_sha256 TEXT NOT NULL DEFAULT '',
+    allow_handle_discovery BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    version BIGINT NOT NULL DEFAULT 1
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_user_profiles_public_handle_lower
+    ON user_profiles (LOWER(public_handle))
+    WHERE public_handle <> '';
+
+CREATE INDEX IF NOT EXISTS idx_user_profiles_discoverable
+    ON user_profiles (allow_handle_discovery)
+    WHERE allow_handle_discovery = TRUE;
+)SQL";
+
 class AdvisoryLockGuard {
   public:
     AdvisoryLockGuard(pqxx::connection& conn, int64_t lock_id) : conn_(conn), lock_id_(lock_id) {
@@ -238,6 +261,7 @@ std::vector<MigrationScript> MigrationRunner::get_standard_migrations() {
         {3, "create_auth_indexes", std::string(kV003Sql), calculate_checksum(kV003Sql)},
         {4, "add_device_public_key_signature", std::string(kV004Sql), calculate_checksum(kV004Sql)},
         {5, "create_auth_outbox_table", std::string(kV005Sql), calculate_checksum(kV005Sql)},
+        {6, "create_user_profiles_table", std::string(kV006Sql), calculate_checksum(kV006Sql)},
     };
 }
 

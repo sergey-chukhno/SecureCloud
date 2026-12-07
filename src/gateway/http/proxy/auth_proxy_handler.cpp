@@ -226,6 +226,18 @@ void AuthProxyHandler::register_routes(Router& router) {
                              [this](const httplib::Request& req, httplib::Response& res,
                                     const AuthenticatedContext& ctx) { handle_get_me(req, res, ctx); });
 
+    router.put_authenticated("/api/v1/users/me",
+                             [this](const httplib::Request& req, httplib::Response& res,
+                                    const AuthenticatedContext& ctx) { handle_update_me(req, res, ctx); });
+
+    router.get_authenticated("/api/v1/users/directory",
+                             [this](const httplib::Request& req, httplib::Response& res,
+                                    const AuthenticatedContext& ctx) { handle_list_user_directory(req, res, ctx); });
+
+    router.get_authenticated("/api/v1/users/:user_id",
+                             [this](const httplib::Request& req, httplib::Response& res,
+                                    const AuthenticatedContext& ctx) { handle_get_user_by_id(req, res, ctx); });
+
     router.post_authenticated("/api/v1/devices",
                               [this](const httplib::Request& req, httplib::Response& res,
                                      const AuthenticatedContext& ctx) { handle_register_device(req, res, ctx); });
@@ -647,13 +659,317 @@ void AuthProxyHandler::handle_get_me(const httplib::Request& req, httplib::Respo
     }
 
     const auto& user = rpc_res.value().user();
+    const std::string effective_display =
+        user.display_name().empty() ? user.credential_identifier() : user.display_name();
+    const std::string effective_handle =
+        user.public_handle().empty() ? user.credential_identifier() : user.public_handle();
     nlohmann::json res_json = {{"user",
                                 {{"user_id", user.user_id()},
                                  {"credential_identifier", user.credential_identifier()},
                                  {"account_status", static_cast<int>(user.account_status())},
                                  {"created_at_epoch_ms", user.created_at_epoch_ms()},
-                                 {"updated_at_epoch_ms", user.updated_at_epoch_ms()}}}};
+                                 {"updated_at_epoch_ms", user.updated_at_epoch_ms()},
+                                 {"display_name", effective_display},
+                                 {"public_handle", user.public_handle()},
+                                 {"handle", effective_handle},
+                                 {"bio_status", user.bio_status()},
+                                 {"avatar_file_id", user.avatar_file_id()},
+                                 {"avatar_sha256", user.avatar_sha256()},
+                                 {"allow_handle_discovery", user.allow_handle_discovery()},
+                                 {"profile_version", user.profile_version()}}}};
 
+    res.status = 200;
+    res.set_content(res_json.dump(), k_content_type_json);
+}
+
+void AuthProxyHandler::handle_update_me(const httplib::Request& req, httplib::Response& res,
+                                        const AuthenticatedContext& ctx) {
+    const auto start_tp = deadline_manager_->now();
+    const std::string request_id = extract_request_id(req);
+
+    auto bulkhead_lease = bulkhead_manager_->acquire(WorkloadCategory::Auth);
+    if (!bulkhead_lease) {
+        BulkheadManager::write_rejection(res, request_id);
+        return;
+    }
+
+    if (circuit_breaker_ && !circuit_breaker_->allow_request()) {
+        CircuitBreaker::write_rejection(res, request_id, circuit_breaker_->remaining_recovery_time_sec());
+        return;
+    }
+
+    const auto service_timeout = std::chrono::milliseconds(deadline_manager_->config().auth_timeout_ms);
+    const auto effective_deadline = deadline_manager_->compute_effective_deadline(req, service_timeout);
+
+    if (!deadline_manager_->has_sufficient_budget(start_tp, effective_deadline)) {
+        ErrorMapper::write_error(res, 504, "GATEWAY_TIMEOUT", "Request deadline exceeded before dispatch", request_id);
+        return;
+    }
+
+    const std::string& user_id = ctx.user_id();
+    if (user_id.empty()) {
+        ErrorMapper::write_error(res, 401, "UNAUTHORIZED", "Unauthenticated context", request_id);
+        return;
+    }
+
+    nlohmann::json body;
+    try {
+        body = nlohmann::json::parse(req.body);
+    } catch (const nlohmann::json::exception&) {
+        ErrorMapper::write_error(res, 400, "BAD_REQUEST", "Malformed JSON request body", request_id);
+        return;
+    }
+    if (!body.is_object()) {
+        ErrorMapper::write_error(res, 400, "BAD_REQUEST", "Request body must be a JSON object", request_id);
+        return;
+    }
+
+    securecloud::auth::v1::UpdateUserProfileRequest update_req;
+    update_req.set_user_id(user_id);
+    if (body.contains("display_name") && body["display_name"].is_string()) {
+        update_req.set_display_name(body["display_name"].get<std::string>());
+    }
+    if (body.contains("public_handle") && body["public_handle"].is_string()) {
+        update_req.set_public_handle(body["public_handle"].get<std::string>());
+    } else if (body.contains("handle") && body["handle"].is_string()) {
+        update_req.set_public_handle(body["handle"].get<std::string>());
+    }
+    if (body.contains("bio_status") && body["bio_status"].is_string()) {
+        update_req.set_bio_status(body["bio_status"].get<std::string>());
+    }
+    if (body.contains("avatar_file_id") && body["avatar_file_id"].is_string()) {
+        update_req.set_avatar_file_id(body["avatar_file_id"].get<std::string>());
+    }
+    if (body.contains("avatar_sha256") && body["avatar_sha256"].is_string()) {
+        update_req.set_avatar_sha256(body["avatar_sha256"].get<std::string>());
+    }
+    update_req.set_allow_handle_discovery(body.value("allow_handle_discovery", true));
+    if (body.contains("expected_version") && body["expected_version"].is_number_unsigned()) {
+        update_req.set_expected_version(body["expected_version"].get<uint64_t>());
+    }
+
+    auto rpc_res = retry_policy_->execute(*deadline_manager_, start_tp, effective_deadline, service_timeout,
+                                          OperationIdempotency::NON_IDEMPOTENT,
+                                          [this, &update_req, &request_id, &ctx](std::chrono::milliseconds budget) {
+                                              grpc::ClientCallContext call_ctx(request_id, budget);
+                                              call_ctx.add_metadata("x-correlation-id", request_id);
+                                              call_ctx.add_metadata("x-user-id", ctx.user_id());
+                                              if (!ctx.device_id().empty()) {
+                                                  call_ctx.add_metadata("x-device-id", ctx.device_id());
+                                              }
+                                              ActiveCallGuard guard(*this, request_id, call_ctx);
+                                              return auth_client_->update_user_profile(update_req, call_ctx);
+                                          });
+
+    if (!rpc_res) {
+        if (circuit_breaker_) {
+            circuit_breaker_->record_status(rpc_res.error().grpc_code);
+        }
+        const auto& err = rpc_res.error();
+        int http_status = ErrorMapper::grpc_to_http_status(err.grpc_code);
+        std::string error_code(ErrorMapper::grpc_to_error_code(err.grpc_code));
+        ErrorMapper::write_error(res, http_status, error_code, err.message, request_id);
+        return;
+    }
+
+    if (circuit_breaker_) {
+        circuit_breaker_->record_success();
+    }
+
+    const auto& user = rpc_res.value().user();
+    const std::string effective_display =
+        user.display_name().empty() ? user.credential_identifier() : user.display_name();
+    const std::string effective_handle =
+        user.public_handle().empty() ? user.credential_identifier() : user.public_handle();
+    nlohmann::json res_json = {{"user",
+                                {{"user_id", user.user_id()},
+                                 {"credential_identifier", user.credential_identifier()},
+                                 {"account_status", static_cast<int>(user.account_status())},
+                                 {"created_at_epoch_ms", user.created_at_epoch_ms()},
+                                 {"updated_at_epoch_ms", user.updated_at_epoch_ms()},
+                                 {"display_name", effective_display},
+                                 {"public_handle", user.public_handle()},
+                                 {"handle", effective_handle},
+                                 {"bio_status", user.bio_status()},
+                                 {"avatar_file_id", user.avatar_file_id()},
+                                 {"avatar_sha256", user.avatar_sha256()},
+                                 {"allow_handle_discovery", user.allow_handle_discovery()},
+                                 {"profile_version", user.profile_version()}}}};
+    res.status = 200;
+    res.set_content(res_json.dump(), k_content_type_json);
+}
+
+void AuthProxyHandler::handle_list_user_directory(const httplib::Request& req, httplib::Response& res,
+                                                  const AuthenticatedContext& ctx) {
+    const auto start_tp = deadline_manager_->now();
+    const std::string request_id = extract_request_id(req);
+
+    auto bulkhead_lease = bulkhead_manager_->acquire(WorkloadCategory::Auth);
+    if (!bulkhead_lease) {
+        BulkheadManager::write_rejection(res, request_id);
+        return;
+    }
+
+    if (circuit_breaker_ && !circuit_breaker_->allow_request()) {
+        CircuitBreaker::write_rejection(res, request_id, circuit_breaker_->remaining_recovery_time_sec());
+        return;
+    }
+
+    const auto service_timeout = std::chrono::milliseconds(deadline_manager_->config().auth_timeout_ms);
+    const auto effective_deadline = deadline_manager_->compute_effective_deadline(req, service_timeout);
+
+    if (!deadline_manager_->has_sufficient_budget(start_tp, effective_deadline)) {
+        ErrorMapper::write_error(res, 504, "GATEWAY_TIMEOUT", "Request deadline exceeded before dispatch", request_id);
+        return;
+    }
+
+    if (ctx.user_id().empty()) {
+        ErrorMapper::write_error(res, 401, "UNAUTHORIZED", "Unauthenticated context", request_id);
+        return;
+    }
+
+    securecloud::auth::v1::ListUserDirectoryRequest dir_req;
+    if (req.has_param("q")) {
+        dir_req.set_query(req.get_param_value("q"));
+    }
+    int32_t limit = 20;
+    if (req.has_param("limit")) {
+        try {
+            limit = std::stoi(req.get_param_value("limit"));
+        } catch (...) {
+            limit = 20;
+        }
+    }
+    dir_req.set_limit(limit);
+
+    auto rpc_res = retry_policy_->execute(*deadline_manager_, start_tp, effective_deadline, service_timeout,
+                                          OperationIdempotency::SAFE_READONLY,
+                                          [this, &dir_req, &request_id](std::chrono::milliseconds budget) {
+                                              grpc::ClientCallContext call_ctx(request_id, budget);
+                                              call_ctx.add_metadata("x-correlation-id", request_id);
+                                              ActiveCallGuard guard(*this, request_id, call_ctx);
+                                              return auth_client_->list_user_directory(dir_req, call_ctx);
+                                          });
+
+    if (!rpc_res) {
+        if (circuit_breaker_) {
+            circuit_breaker_->record_status(rpc_res.error().grpc_code);
+        }
+        const auto& err = rpc_res.error();
+        int http_status = ErrorMapper::grpc_to_http_status(err.grpc_code);
+        std::string error_code(ErrorMapper::grpc_to_error_code(err.grpc_code));
+        ErrorMapper::write_error(res, http_status, error_code, err.message, request_id);
+        return;
+    }
+
+    if (circuit_breaker_) {
+        circuit_breaker_->record_success();
+    }
+
+    nlohmann::json users_arr = nlohmann::json::array();
+    for (const auto& user : rpc_res.value().users()) {
+        const std::string effective_display =
+            user.display_name().empty() ? user.credential_identifier() : user.display_name();
+        const std::string effective_handle =
+            user.public_handle().empty() ? user.credential_identifier() : user.public_handle();
+        users_arr.push_back({{"user_id", user.user_id()},
+                             {"credential_identifier", user.credential_identifier()},
+                             {"display_name", effective_display},
+                             {"public_handle", user.public_handle()},
+                             {"handle", effective_handle},
+                             {"bio_status", user.bio_status()},
+                             {"avatar_file_id", user.avatar_file_id()},
+                             {"avatar_sha256", user.avatar_sha256()},
+                             {"allow_handle_discovery", user.allow_handle_discovery()},
+                             {"updated_at_epoch_ms", user.updated_at_epoch_ms()}});
+    }
+
+    nlohmann::json res_json = {{"users", std::move(users_arr)}};
+    res.status = 200;
+    res.set_content(res_json.dump(), k_content_type_json);
+}
+
+void AuthProxyHandler::handle_get_user_by_id(const httplib::Request& req, httplib::Response& res,
+                                             const AuthenticatedContext& ctx) {
+    const auto start_tp = deadline_manager_->now();
+    const std::string request_id = extract_request_id(req);
+
+    auto bulkhead_lease = bulkhead_manager_->acquire(WorkloadCategory::Auth);
+    if (!bulkhead_lease) {
+        BulkheadManager::write_rejection(res, request_id);
+        return;
+    }
+
+    if (circuit_breaker_ && !circuit_breaker_->allow_request()) {
+        CircuitBreaker::write_rejection(res, request_id, circuit_breaker_->remaining_recovery_time_sec());
+        return;
+    }
+
+    const auto service_timeout = std::chrono::milliseconds(deadline_manager_->config().auth_timeout_ms);
+    const auto effective_deadline = deadline_manager_->compute_effective_deadline(req, service_timeout);
+
+    if (!deadline_manager_->has_sufficient_budget(start_tp, effective_deadline)) {
+        ErrorMapper::write_error(res, 504, "GATEWAY_TIMEOUT", "Request deadline exceeded before dispatch", request_id);
+        return;
+    }
+
+    if (ctx.user_id().empty()) {
+        ErrorMapper::write_error(res, 401, "UNAUTHORIZED", "Unauthenticated context", request_id);
+        return;
+    }
+
+    const std::string target_user_id = Router::get_path_param(req, "user_id");
+    if (target_user_id.empty()) {
+        ErrorMapper::write_error(res, 400, "BAD_REQUEST", "Missing user_id path parameter", request_id);
+        return;
+    }
+
+    securecloud::auth::v1::GetUserRequest user_req;
+    user_req.set_user_id(target_user_id);
+
+    auto rpc_res = retry_policy_->execute(*deadline_manager_, start_tp, effective_deadline, service_timeout,
+                                          OperationIdempotency::SAFE_READONLY,
+                                          [this, &user_req, &request_id](std::chrono::milliseconds budget) {
+                                              grpc::ClientCallContext call_ctx(request_id, budget);
+                                              call_ctx.add_metadata("x-correlation-id", request_id);
+                                              ActiveCallGuard guard(*this, request_id, call_ctx);
+                                              return auth_client_->get_user(user_req, call_ctx);
+                                          });
+
+    if (!rpc_res) {
+        if (circuit_breaker_) {
+            circuit_breaker_->record_status(rpc_res.error().grpc_code);
+        }
+        const auto& err = rpc_res.error();
+        int http_status = ErrorMapper::grpc_to_http_status(err.grpc_code);
+        std::string error_code(ErrorMapper::grpc_to_error_code(err.grpc_code));
+        ErrorMapper::write_error(res, http_status, error_code, err.message, request_id);
+        return;
+    }
+
+    if (circuit_breaker_) {
+        circuit_breaker_->record_success();
+    }
+
+    const auto& user = rpc_res.value().user();
+    const std::string effective_display =
+        user.display_name().empty() ? user.credential_identifier() : user.display_name();
+    const std::string effective_handle =
+        user.public_handle().empty() ? user.credential_identifier() : user.public_handle();
+    nlohmann::json res_json = {{"user",
+                                {{"user_id", user.user_id()},
+                                 {"credential_identifier", user.credential_identifier()},
+                                 {"account_status", static_cast<int>(user.account_status())},
+                                 {"created_at_epoch_ms", user.created_at_epoch_ms()},
+                                 {"updated_at_epoch_ms", user.updated_at_epoch_ms()},
+                                 {"display_name", effective_display},
+                                 {"public_handle", user.public_handle()},
+                                 {"handle", effective_handle},
+                                 {"bio_status", user.bio_status()},
+                                 {"avatar_file_id", user.avatar_file_id()},
+                                 {"avatar_sha256", user.avatar_sha256()},
+                                 {"allow_handle_discovery", user.allow_handle_discovery()},
+                                 {"profile_version", user.profile_version()}}}};
     res.status = 200;
     res.set_content(res_json.dump(), k_content_type_json);
 }

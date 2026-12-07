@@ -650,6 +650,17 @@ def benchmark_group_2_auth(
             flush=True,
         )
 
+    def users_me_builder(_w: int, _s: int):
+        return "GET", "/api/v1/users/me", None, auth_hdr
+
+    r_me = run_concurrent_load(10, 300, ssl_ctx, users_me_builder, keep_alive=True)
+    results["auth_users_me_c10"] = r_me
+    print(
+        f"  GET  /api/v1/users/me (Profile PG, c=10, n=300): "
+        f"{r_me['throughput_rps']:6.1f} req/s | p50={r_me['p50_ms']:.2f}ms p95={r_me['p95_ms']:.2f}ms p99={r_me['p99_ms']:.2f}ms | err={r_me['errors']}",
+        flush=True,
+    )
+
     # Sequential rotating refresh token test
     refresh_lats: List[float] = []
     refresh_errs = 0
