@@ -80,4 +80,19 @@ struct FileAttachmentKeyEnvelope {
     bool operator==(const FileAttachmentKeyEnvelope& other) const noexcept = default;
 };
 
+struct AvatarKeyEnvelope {
+    static constexpr std::string_view kEnvelopeType = "securecloud.profile_avatar_key.v1";
+    static constexpr uint32_t kSchemaVersion = 1U;
+
+    std::string owner_user_id;
+    bool revoked{false};
+    FileAttachmentKeyEnvelope file_envelope;
+
+    [[nodiscard]] std::string serialize() const;
+    [[nodiscard]] static std::optional<AvatarKeyEnvelope> deserialize(std::string_view json_str);
+    [[nodiscard]] static bool is_avatar_key_envelope(std::string_view payload) noexcept;
+
+    bool operator==(const AvatarKeyEnvelope& other) const noexcept = default;
+};
+
 } // namespace securecloud::client::domain

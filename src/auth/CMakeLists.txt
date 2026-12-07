@@ -5,6 +5,7 @@ add_library(securecloud_auth_config STATIC
         domain/mappers.cpp
         domain/token_claims.cpp
         repository/user_repository.cpp
+        repository/user_profile_repository.cpp
         repository/device_repository.cpp
         repository/session_repository.cpp
         repository/refresh_token_repository.cpp

@@ -78,7 +78,22 @@ bool FileAccessRepository::check_access(const std::string& file_id, const std::s
         return true;
     }
 
-    // 2. Non-owner authorization: check active, unrevoked grant
+    // 2. O(1) Scalable Encrypted Profile Avatar Read Policy (AUTH-011):
+    // Encrypted profile avatar ciphertext blobs cannot be decrypted without the 256-bit AES-GCM
+    // avatar key distributed E2EE over Double Ratchet / Group Sender Keys. Allowing authenticated
+    // READ access to ciphertext avoids O(N) per-member file_access rows in large group chats.
+    if (required == FilePermission::Read) {
+        auto avatar_res =
+            db::exec_sql(tx,
+                         "SELECT 1 FROM encrypted_file_metadata "
+                         "WHERE file_id = $1 AND client_encryption_metadata->>'asset_scope' = 'profile_avatar'",
+                         pqxx::params{file_id});
+        if (!avatar_res.empty()) {
+            return true;
+        }
+    }
+
+    // 3. Non-owner authorization: check active, unrevoked grant
     auto grant_res = db::exec_sql(
         tx,
         "SELECT access_id, file_id, grantee_user_id, grantee_device_id, permission, granted_by, granted_at, revoked_at "

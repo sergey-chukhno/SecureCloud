@@ -81,6 +81,8 @@ class FileManager {
 
     ClientResult<domain::FileTransferRecord> start_download(std::string_view transfer_id,
                                                             std::string_view destination_path);
+    ClientResult<std::vector<uint8_t>>
+    download_and_decrypt_avatar_bytes(const domain::FileAttachmentKeyEnvelope& envelope);
     ClientResult<domain::FileTransferRecord> resume_download(std::string_view transfer_id);
     ClientResult<domain::FileTransferRecord> resume_transfer(std::string_view transfer_id);
     ClientResult<std::size_t> resume_interrupted_transfers();

@@ -30,6 +30,12 @@ class AuthServiceClient : public IAuthClient {
     Result<securecloud::auth::v1::GetUserResponse> get_user(const securecloud::auth::v1::GetUserRequest& req,
                                                             ClientCallContext& ctx) override;
 
+    Result<securecloud::auth::v1::UpdateUserProfileResponse>
+    update_user_profile(const securecloud::auth::v1::UpdateUserProfileRequest& req, ClientCallContext& ctx) override;
+
+    Result<securecloud::auth::v1::ListUserDirectoryResponse>
+    list_user_directory(const securecloud::auth::v1::ListUserDirectoryRequest& req, ClientCallContext& ctx) override;
+
     Result<securecloud::auth::v1::RegisterDeviceResponse>
     register_device(const securecloud::auth::v1::RegisterDeviceRequest& req, ClientCallContext& ctx) override;
 

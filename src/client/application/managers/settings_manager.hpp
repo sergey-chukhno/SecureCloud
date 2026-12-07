@@ -7,6 +7,7 @@
 #include "application/interfaces/i_secure_storage.hpp"
 #include "domain/crypto/recovery_phrase_engine.hpp"
 #include "domain/device_id.hpp"
+#include "domain/file_transfer.hpp"
 #include "domain/user_id.hpp"
 #include "domain/user_profile.hpp"
 #include "domain/user_settings.hpp"
@@ -74,6 +75,10 @@ class SettingsManager {
     ClientResult<domain::UserProfile> upload_encrypted_avatar(const domain::UserId& user_id,
                                                               const domain::DeviceId& device_id,
                                                               std::string_view local_image_path);
+    ClientResult<std::size_t> broadcast_avatar_key_to_conversations(const domain::UserId& user_id,
+                                                                    const domain::DeviceId& device_id);
+    ClientResult<std::size_t> broadcast_avatar_revocation_to_conversations(const domain::UserId& user_id,
+                                                                           const domain::DeviceId& device_id);
     [[nodiscard]] std::optional<domain::UserProfile> cached_profile() const;
 
     // TLS Fingerprint Inspection & Pinning
@@ -108,6 +113,7 @@ class SettingsManager {
     mutable std::mutex mutex_;
     domain::UserSettings cached_settings_{};
     std::optional<domain::UserProfile> cached_profile_;
+    std::optional<domain::AvatarKeyEnvelope> cached_avatar_key_envelope_;
     std::optional<common::configuration::SecretString> pending_recovery_phrase_;
     std::optional<domain::crypto::RecoveryVerificationChallenge> pending_recovery_challenge_;
     NetworkConfigReloadCallback network_reload_callback_;

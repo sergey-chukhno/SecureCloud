@@ -331,8 +331,8 @@ services:
       - -c
       - |
         set -eu
-        echo "[postgres-migrate] Applying Auth migrations (V001..V005)..."
-        for f in /migrations/auth/V001*.sql /migrations/auth/V002*.sql /migrations/auth/V003*.sql /migrations/auth/V004*.sql /migrations/auth/V005*.sql; do
+        echo "[postgres-migrate] Applying Auth migrations (V001..V006)..."
+        for f in /migrations/auth/V001*.sql /migrations/auth/V002*.sql /migrations/auth/V003*.sql /migrations/auth/V004*.sql /migrations/auth/V005*.sql /migrations/auth/V006*.sql; do
           echo "[postgres-migrate] -> $$f"
           PGPASSWORD="$$AUTH_DB_PASSWORD" psql -v ON_ERROR_STOP=1 -h "$$PGHOST" -p "$$PGPORT" -U "$$AUTH_DB_USER" -d "$$AUTH_DB_NAME" -f "$$f"
         done

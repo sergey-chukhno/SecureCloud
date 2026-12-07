@@ -13,6 +13,44 @@ Rectangle {
     property bool profileDirty: false
     property string lastWorkspaceError: ""
 
+    component BrandSwitch: Switch {
+        id: brandSwitch
+        implicitWidth: 44
+        implicitHeight: 24
+        indicator: Rectangle {
+            implicitWidth: 44
+            implicitHeight: 24
+            x: brandSwitch.leftPadding
+            y: parent.height / 2 - height / 2
+            radius: 12
+            color: brandSwitch.checked ? Theme.accentPrimary : (Theme.isDark ? "#334155" : "#CBD5E1")
+            border.width: 1
+            border.color: brandSwitch.checked ? Theme.accentPrimary : Theme.borderSubtle
+
+            Behavior on color {
+                ColorAnimation {
+                    duration: 140
+                }
+            }
+
+            Rectangle {
+                x: brandSwitch.checked ? parent.width - width - 3 : 3
+                y: (parent.height - height) / 2
+                width: 18
+                height: 18
+                radius: 9
+                color: "#FFFFFF"
+
+                Behavior on x {
+                    NumberAnimation {
+                        duration: 140
+                        easing.type: Easing.OutCubic
+                    }
+                }
+            }
+        }
+    }
+
     function syncProfileFieldsFromVm(force) {
         if (!wvm) {
             return
@@ -331,7 +369,7 @@ Rectangle {
                             }
                         }
 
-                        Switch {
+                        BrandSwitch {
                             id: profileAllowDiscoverySwitch
                             objectName: "profileAllowDiscoverySwitch"
                             checked: settingsRoot.wvm ? settingsRoot.wvm.profileAllowDiscovery : true
@@ -454,7 +492,7 @@ Rectangle {
                             }
 
                             Label {
-                                text: qsTr("Opt-in preference to share your encrypted avatar with verified contacts (peer distribution is post-MVP; currently stored encrypted in your private vault).")
+                                text: qsTr("Opt-in preference to share your encrypted avatar key with contacts & groups over E2EE sessions (zero-knowledge single-blob distribution).")
                                 font.family: Theme.fontFamilyPrimary
                                 font.pixelSize: Theme.fontCaption
                                 color: Theme.textMuted
@@ -463,7 +501,7 @@ Rectangle {
                             }
                         }
 
-                        Switch {
+                        BrandSwitch {
                             id: profileShareAvatarSwitch
                             objectName: "profileShareAvatarSwitch"
                             checked: settingsRoot.wvm ? settingsRoot.wvm.profileShareAvatarWithContacts : false
@@ -980,7 +1018,7 @@ Rectangle {
                             }
                         }
 
-                        Switch {
+                        BrandSwitch {
                             id: readReceiptsSwitch
                             objectName: "readReceiptsSwitch"
                             checked: settingsRoot.wvm ? settingsRoot.wvm.readReceiptsEnabled : true
@@ -1533,7 +1571,7 @@ Rectangle {
                             }
                         }
 
-                        Switch {
+                        BrandSwitch {
                             id: highContrastSwitch
                             objectName: "highContrastSwitch"
                             checked: Theme.highContrastEnabled
@@ -1597,7 +1635,7 @@ Rectangle {
                             text: (settingsRoot.wvm && settingsRoot.wvm.useLiveGatewayTransport) ? qsTr("Live TLS 1.3") : qsTr("Simulator")
                         }
 
-                        Switch {
+                        BrandSwitch {
                             id: liveTransportSwitch
                             objectName: "liveTransportSwitch"
                             checked: settingsRoot.wvm ? settingsRoot.wvm.useLiveGatewayTransport : false
@@ -1806,7 +1844,7 @@ Rectangle {
                             }
                         }
 
-                        Switch {
+                        BrandSwitch {
                             id: tlsStrictPinningSwitch
                             objectName: "tlsStrictPinningSwitch"
                             checked: settingsRoot.wvm ? settingsRoot.wvm.tlsEnforceStrictPinning : true

@@ -321,6 +321,9 @@ ClientResult<FileUploadResult> FileManager::start_upload(const FileUploadRequest
     crypto_meta["encrypted_filename_hex"] = bytes_to_hex(enc_meta_res.value().ciphertext);
     crypto_meta["metadata_nonce_hex"] = bytes_to_hex(metadata_nonce);
     crypto_meta["metadata_tag_hex"] = bytes_to_hex(enc_meta_res.value().auth_tag);
+    if (request.is_profile_asset) {
+        crypto_meta["asset_scope"] = "profile_avatar";
+    }
 
     const auto init_res = gateway_.init_file_upload(interfaces::FileUploadInitRequest{
         .file_id = file_id,
@@ -1199,6 +1202,71 @@ std::vector<std::filesystem::path> FileManager::wipe_volatile_state() {
     local_user_id_ = domain::UserId{};
     local_device_id_ = domain::DeviceId{};
     return part_paths;
+}
+
+ClientResult<std::vector<uint8_t>>
+FileManager::download_and_decrypt_avatar_bytes(const domain::FileAttachmentKeyEnvelope& envelope) {
+    constexpr uint64_t kMaxAvatarPlaintextBytes = 5ULL * 1024ULL * 1024ULL;
+    if (envelope.file_id.empty() || envelope.chunk_count == 0U || envelope.plaintext_size_bytes == 0ULL ||
+        envelope.plaintext_size_bytes > kMaxAvatarPlaintextBytes) {
+        return ClientResult<std::vector<uint8_t>>::error(
+            ClientError::validation("Invalid encrypted avatar key envelope bounds"));
+    }
+
+    const auto raw_key_res = domain::crypto::FileCryptoEngine::decode_key_hex(envelope.file_key_hex);
+    if (raw_key_res.is_error()) {
+        return ClientResult<std::vector<uint8_t>>::error(raw_key_res.error());
+    }
+
+    const auto engine_res = domain::crypto::FileCryptoEngine::create(envelope.chunk_size_bytes);
+    if (engine_res.is_error()) {
+        return ClientResult<std::vector<uint8_t>>::error(engine_res.error());
+    }
+    const auto& engine = engine_res.value();
+
+    domain::crypto::StreamingSha256 ciphertext_hasher;
+    domain::crypto::StreamingSha256 plaintext_hasher;
+    std::vector<uint8_t> plaintext;
+    plaintext.reserve(static_cast<std::size_t>(envelope.plaintext_size_bytes));
+
+    for (uint32_t idx = 0U; idx < envelope.chunk_count; ++idx) {
+        const auto dl_res = gateway_.download_file_chunk(envelope.file_id, idx);
+        if (dl_res.is_error()) {
+            return ClientResult<std::vector<uint8_t>>::error(dl_res.error());
+        }
+
+        const bool is_final = (idx + 1U == envelope.chunk_count);
+        const auto& chunk_dl = dl_res.value();
+        if (const auto ct_upd = ciphertext_hasher.update(chunk_dl.encrypted_data); ct_upd.is_error()) {
+            return ClientResult<std::vector<uint8_t>>::error(ct_upd.error());
+        }
+
+        const auto pt_res = engine.decrypt_chunk(crypto_provider_, raw_key_res.value(), envelope.file_id, idx, is_final,
+                                                 chunk_dl.encrypted_data, chunk_dl.ciphertext_sha256);
+        if (pt_res.is_error()) {
+            return ClientResult<std::vector<uint8_t>>::error(pt_res.error());
+        }
+
+        const auto& pt_bytes = pt_res.value();
+        if (const auto pt_upd = plaintext_hasher.update(pt_bytes); pt_upd.is_error()) {
+            return ClientResult<std::vector<uint8_t>>::error(pt_upd.error());
+        }
+        plaintext.insert(plaintext.end(), pt_bytes.begin(), pt_bytes.end());
+    }
+
+    const auto ct_hash_res = ciphertext_hasher.finalize_hex();
+    const auto pt_hash_res = plaintext_hasher.finalize_hex();
+    if (ct_hash_res.is_error() || pt_hash_res.is_error()) {
+        return ClientResult<std::vector<uint8_t>>::error(
+            ClientError::crypto("Failed to finalize SHA-256 verification for encrypted avatar"));
+    }
+    if (to_lower_ascii(ct_hash_res.value()) != to_lower_ascii(envelope.ciphertext_sha256) ||
+        to_lower_ascii(pt_hash_res.value()) != to_lower_ascii(envelope.plaintext_sha256)) {
+        return ClientResult<std::vector<uint8_t>>::error(
+            ClientError::crypto("Encrypted avatar SHA-256 integrity verification failed"));
+    }
+
+    return ClientResult<std::vector<uint8_t>>::ok(std::move(plaintext));
 }
 
 ClientResult<std::string> FileManager::prepare_encrypted_upload(std::string_view local_file_path) {

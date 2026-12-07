@@ -2108,7 +2108,10 @@ QtHttpGatewayClient::search_directory_users(std::string_view query, std::size_t 
                 if (uid.empty()) {
                     continue;
                 }
-                out.emplace_back(domain::UserId(uid), uj.value("handle", std::string{}), uj.value("display_name", uid),
+                const std::string pub_handle = uj.value("public_handle", std::string{});
+                const std::string resolved_handle =
+                    !pub_handle.empty() ? pub_handle : uj.value("handle", std::string{});
+                out.emplace_back(domain::UserId(uid), resolved_handle, uj.value("display_name", uid),
                                  decode_wire_bytes(uj.value("identity_public_key", std::string{})),
                                  uj.value("identity_fingerprint", std::string{}),
                                  uj.value("active_device_count", uint32_t{1}));
@@ -2136,9 +2139,12 @@ ClientResult<domain::DirectoryUserEntry> QtHttpGatewayClient::lookup_user_identi
         const auto j = nlohmann::json::parse(res.value().body);
         const auto& uj = (j.contains("user") && j["user"].is_object()) ? j["user"] : j;
         const std::string uid = uj.value("user_id", user_id.value());
+        const std::string pub_handle = uj.value("public_handle", std::string{});
+        const std::string resolved_handle =
+            !pub_handle.empty() ? pub_handle : uj.value("handle", uj.value("credential_identifier", std::string{}));
         return ClientResult<domain::DirectoryUserEntry>::ok(domain::DirectoryUserEntry(
-            domain::UserId(uid), uj.value("handle", uj.value("credential_identifier", std::string{})),
-            uj.value("display_name", uid), decode_wire_bytes(uj.value("identity_public_key", std::string{})),
+            domain::UserId(uid), resolved_handle, uj.value("display_name", uid),
+            decode_wire_bytes(uj.value("identity_public_key", std::string{})),
             uj.value("identity_fingerprint", std::string{}), uj.value("active_device_count", uint32_t{1})));
     } catch (...) {
         return ClientResult<domain::DirectoryUserEntry>::error(

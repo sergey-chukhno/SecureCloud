@@ -253,6 +253,14 @@ ClientResult<std::size_t> ContactManager::sync_contacts() {
             }
         }
 
+        // AUTH-011: Refresh server-backed peer profile display name during contact sync
+        if (const auto profile_lookup = gateway_->lookup_user_identity(contact.user_id()); profile_lookup.is_ok()) {
+            const auto& remote_name = profile_lookup.value().display_name();
+            if (!remote_name.empty() && remote_name != contact.user_id().value() && remote_name != contact.alias()) {
+                contact.set_alias(remote_name);
+            }
+        }
+
         // Automated Identity Key Change Detection during sync (ADR-008 §18, CLIENT-008-T04)
         bool key_changed_detected = false;
         if (safety_number_engine_ != nullptr && !active_peer_key.empty()) {

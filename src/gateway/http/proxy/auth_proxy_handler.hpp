@@ -52,6 +52,10 @@ class AuthProxyHandler {
     void handle_refresh(const httplib::Request& req, httplib::Response& res);
     void handle_revoke(const httplib::Request& req, httplib::Response& res, const AuthenticatedContext& ctx);
     void handle_get_me(const httplib::Request& req, httplib::Response& res, const AuthenticatedContext& ctx);
+    void handle_update_me(const httplib::Request& req, httplib::Response& res, const AuthenticatedContext& ctx);
+    void handle_list_user_directory(const httplib::Request& req, httplib::Response& res,
+                                    const AuthenticatedContext& ctx);
+    void handle_get_user_by_id(const httplib::Request& req, httplib::Response& res, const AuthenticatedContext& ctx);
     void handle_register_device(const httplib::Request& req, httplib::Response& res, const AuthenticatedContext& ctx);
     void handle_get_device_crypto_directory(const httplib::Request& req, httplib::Response& res,
                                             const AuthenticatedContext& ctx);

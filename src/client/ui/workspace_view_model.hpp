@@ -48,6 +48,7 @@ class WorkspaceViewModel : public QObject {
     Q_PROPERTY(QString selectedPeerUserId READ selectedPeerUserId NOTIFY selectedConversationChanged)
     Q_PROPERTY(QString selectedPeerName READ selectedPeerName NOTIFY selectedConversationChanged)
     Q_PROPERTY(QString selectedPeerHandle READ selectedPeerHandle NOTIFY selectedConversationChanged)
+    Q_PROPERTY(QString selectedPeerAvatarUrl READ selectedPeerAvatarUrl NOTIFY selectedConversationChanged)
     Q_PROPERTY(QString selectedPeerPresence READ selectedPeerPresence NOTIFY selectedConversationChanged)
     Q_PROPERTY(bool selectedPeerVerified READ selectedPeerVerified NOTIFY selectedConversationChanged)
     Q_PROPERTY(bool selectedPeerBlocked READ selectedPeerBlocked NOTIFY selectedConversationChanged)
@@ -175,6 +176,7 @@ class WorkspaceViewModel : public QObject {
     [[nodiscard]] QString selectedPeerUserId() const;
     [[nodiscard]] QString selectedPeerName() const;
     [[nodiscard]] QString selectedPeerHandle() const;
+    [[nodiscard]] QString selectedPeerAvatarUrl() const;
     [[nodiscard]] QString selectedPeerPresence() const;
     [[nodiscard]] bool selectedPeerVerified() const;
     [[nodiscard]] bool selectedPeerBlocked() const;
@@ -505,6 +507,12 @@ class WorkspaceViewModel : public QObject {
     QTimer live_sync_timer_;
     int64_t last_presence_heartbeat_ms_{0};
     std::unordered_map<std::string, QString> peer_presence_cache_;
+    std::unordered_map<std::string, QString> peer_handle_cache_;
+    std::unordered_map<std::string, QString> peer_avatar_urls_;
+    std::unordered_map<std::string, std::string> peer_avatar_sha256s_;
+    void ingestPeerAvatarKeyEnvelope(const domain::AvatarKeyEnvelope& env);
+    [[nodiscard]] QString peerAvatarUrlForUser(const QString& userId) const;
+    [[nodiscard]] QString peerHandleForUser(const QString& userId, const QString& fallback) const;
     QString totp_enrollment_secret_{QStringLiteral("JBSWY3DPEHPK3PXP · SHA-256 (6-digit / 30s)")};
 
     std::vector<ConversationEntry> conversations_;

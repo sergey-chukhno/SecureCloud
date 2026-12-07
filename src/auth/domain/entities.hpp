@@ -24,6 +24,26 @@ struct UserEntity {
     uint64_t version{1};
 };
 
+/// Represents server-backed public profile attributes for a user account (AUTH-011).
+struct UserProfileEntity {
+    Uuid user_id{};
+    std::string display_name{};
+    std::string public_handle{};
+    std::string bio_status{};
+    std::string avatar_file_id{};
+    std::string avatar_sha256{};
+    bool allow_handle_discovery{true};
+    time_point created_at{};
+    time_point updated_at{};
+    uint64_t version{1};
+};
+
+/// Combined user account + public profile entry for directory listings.
+struct DirectoryUserRecord {
+    UserEntity user{};
+    std::optional<UserProfileEntity> profile{std::nullopt};
+};
+
 /// Represents an enrolled user device endpoint.
 struct DeviceEntity {
     Uuid device_id{};

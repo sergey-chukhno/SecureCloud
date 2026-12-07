@@ -692,6 +692,26 @@ class work {
             return result({}, 0);
         }
 
+        // 4a. SELECT 1 FROM encrypted_file_metadata WHERE file_id = $1 AND
+        // client_encryption_metadata->>'asset_scope' = 'profile_avatar'
+        if (query.find("client_encryption_metadata->>'asset_scope' = 'profile_avatar'") != std::string_view::npos) {
+            std::string id = params.empty() ? "" : params[0].value_or("");
+            const MockStorage::StoredMetadata* meta = nullptr;
+            if (staged_metadata_.find(id) != staged_metadata_.end()) {
+                meta = &staged_metadata_[id];
+            } else if (store.metadata_.find(id) != store.metadata_.end()) {
+                meta = &store.metadata_[id];
+            }
+            if (meta != nullptr && meta->client_encryption_metadata.find("\"profile_avatar\"") != std::string::npos) {
+                std::vector<field> f;
+                std::map<std::string, size_t> map;
+                map["?column?"] = 0;
+                f.emplace_back("1", "?column?");
+                return result({row(std::move(f), std::move(map))}, 1);
+            }
+            return result({}, 0);
+        }
+
         // 4. SELECT ... FROM encrypted_file_metadata WHERE file_id = $1
         if (query.find("FROM encrypted_file_metadata WHERE file_id = $1") != std::string_view::npos) {
             std::string id = params.empty() ? "" : params[0].value_or("");

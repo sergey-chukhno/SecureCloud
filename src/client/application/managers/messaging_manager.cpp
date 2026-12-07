@@ -606,7 +606,8 @@ MessagingManager::stage_outbound_message(const domain::ConversationId& conversat
 
     domain::MessageId mid(generate_unique_id("msg"));
     const std::string idem_key = generate_unique_id("idem");
-    const bool is_file_key_envelope = domain::FileAttachmentKeyEnvelope::is_file_attachment_envelope(plaintext);
+    const bool is_file_key_envelope = domain::FileAttachmentKeyEnvelope::is_file_attachment_envelope(plaintext) ||
+                                      domain::AvatarKeyEnvelope::is_avatar_key_envelope(plaintext);
     const auto msg_op_type = is_file_key_envelope ? domain::OfflineOutboxOperationType::FileKeyEnvelopeSubmission
                                                   : domain::OfflineOutboxOperationType::EncryptedMessageSubmission;
     std::optional<uint64_t> group_epoch_used = std::nullopt;
