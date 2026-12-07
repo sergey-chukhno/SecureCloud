@@ -536,8 +536,8 @@ TEST_F(AuthProxyHandlerDeviceLifecycleTest, RegisterRoutesBindsAllDeviceEndpoint
     EXPECT_EQ(router.route_count(), 0);
     handler_->register_routes(router);
 
-    // Total 22 routes registered by AuthProxyHandler
-    EXPECT_EQ(router.route_count(), 22);
+    // Total 25 routes registered by AuthProxyHandler (including AUTH-011 user profile & directory routes)
+    EXPECT_EQ(router.route_count(), 25);
 
     // Verify router dispatches to device listing endpoint
     httplib::Request req;

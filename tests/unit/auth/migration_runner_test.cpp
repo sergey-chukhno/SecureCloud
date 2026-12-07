@@ -24,7 +24,7 @@ TEST(MigrationRunnerTest, NormalizationHandlesCrlfAndWhitespace) {
 
 TEST(MigrationRunnerTest, StandardMigrationsStructure) {
     auto migrations = MigrationRunner::get_standard_migrations();
-    ASSERT_EQ(migrations.size(), 5);
+    ASSERT_EQ(migrations.size(), 6);
 
     EXPECT_EQ(migrations[0].version, 1);
     EXPECT_EQ(migrations[0].description, "create_schema_migrations");
@@ -51,6 +51,12 @@ TEST(MigrationRunnerTest, StandardMigrationsStructure) {
     EXPECT_FALSE(migrations[4].sql_content.empty());
     EXPECT_EQ(migrations[4].checksum, MigrationRunner::calculate_checksum(migrations[4].sql_content));
     EXPECT_NE(migrations[4].sql_content.find("CREATE TABLE IF NOT EXISTS auth_outbox"), std::string::npos);
+
+    EXPECT_EQ(migrations[5].version, 6);
+    EXPECT_EQ(migrations[5].description, "create_user_profiles_table");
+    EXPECT_FALSE(migrations[5].sql_content.empty());
+    EXPECT_EQ(migrations[5].checksum, MigrationRunner::calculate_checksum(migrations[5].sql_content));
+    EXPECT_NE(migrations[5].sql_content.find("CREATE TABLE IF NOT EXISTS user_profiles"), std::string::npos);
 }
 
 TEST(MigrationRunnerTest, AdvisoryLockConstantDefined) {

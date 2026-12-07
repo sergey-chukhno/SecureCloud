@@ -480,8 +480,8 @@ TEST_F(AuthProxyHandlerMfaTest, RegisterRoutesBindsAllMfaEndpoints) {
     EXPECT_EQ(router.route_count(), 0);
     handler_->register_routes(router);
 
-    // Previously 15 routes, now 22 with the 7 device lifecycle routes
-    EXPECT_EQ(router.route_count(), 22);
+    // Previously 22 routes, now 25 with AUTH-011 user profile & directory routes
+    EXPECT_EQ(router.route_count(), 25);
 
     // Verify router dispatches to the MFA endpoint (e.g., empty JSON results in 400 rather than 404)
     httplib::Request req;

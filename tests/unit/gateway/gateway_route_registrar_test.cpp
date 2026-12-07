@@ -174,8 +174,11 @@ TEST_F(GatewayRouteRegistrarTest, RegisterAllRoutesPopulatesRouterTable) {
     // /api/v1/auth/mfa/challenge, /api/v1/auth/mfa/disable)
     // Device Lifecycle: 7 (/api/v1/devices [GET], /api/v1/devices/:device_id [GET], /api/v1/devices/pairing,
     // /api/v1/devices/pair, /api/v1/devices/:device_id/authorize, /api/v1/devices/:device_id [DELETE],
-    // /api/v1/devices/:device_id/revoke) Stubs: 6 (3 messages, 2 files, 1 audit) Total = 33 routes
-    EXPECT_EQ(router.route_count(), 33);
+    // /api/v1/devices/:device_id/revoke)
+    // User Profiles & Directory (AUTH-011): 3 (PUT /api/v1/users/me, GET /api/v1/users/directory,
+    // GET /api/v1/users/:user_id)
+    // Stubs: 6 (3 messages, 2 files, 1 audit) Total = 36 routes
+    EXPECT_EQ(router.route_count(), 36);
 }
 
 TEST_F(GatewayRouteRegistrarTest, HealthLiveServing) {
@@ -362,7 +365,7 @@ TEST_F(GatewayRouteRegistrarTest, SharedPtrConstructorOverload) {
 
     Router router;
     registrar_shared.register_all_routes(router);
-    EXPECT_EQ(router.route_count(), 33);
+    EXPECT_EQ(router.route_count(), 36);
 }
 
 } // namespace
