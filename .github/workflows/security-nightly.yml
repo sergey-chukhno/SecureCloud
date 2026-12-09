@@ -1,0 +1,57 @@
+name: Nightly Security, SBOM & DAST Suite
+
+on:
+  schedule:
+    - cron: '0 2 * * *' # Daily 02:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  sbom-and-container-scan:
+    name: CycloneDX SBOM & Trivy Container Scan
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Generate CycloneDX SBOM (Syft)
+        uses: anchore/sbom-action@v0
+        with:
+          format: cyclonedx-json
+          output-file: securecloud-sbom.cdx.json
+
+      - name: Upload SBOM Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: securecloud-cyclonedx-sbom
+          path: securecloud-sbom.cdx.json
+          retention-days: 30
+
+      - name: Trivy Full Repository & IaC Security Scan
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          format: table
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "0"
+
+  compose-dast-e2e:
+    name: Live Compose TLS 1.3 & E2E Security Verification
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Boot Full 5-Service Compose Stack & Run E2E Security Suite
+        run: |
+          bash scripts/run-compose-e2e-tests.sh
+
+      - name: Teardown Compose Stack
+        if: always()
+        run: |
+          docker compose -f deploy/compose/docker-compose.yml down -v

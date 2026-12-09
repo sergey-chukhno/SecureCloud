@@ -75,6 +75,7 @@ endif()
 
 # Standard CMake test build option
 option(BUILD_TESTING "Build test suite targets" ON)
+option(SECURECLOUD_BUILD_BACKEND "Build SecureCloud backend microservices (Linux/Unix server stack)" ON)
 option(SECURECLOUD_BUILD_CLIENT "Build SecureCloud Qt6 desktop client" ON)
 
 if(BUILD_TESTING)
@@ -90,14 +91,18 @@ include(SecureCloudCompilerFlags)
 # Load dependency discovery module
 include(SecureCloudDependencies)
 
-# Load Protobuf and gRPC code generation module
-include(SecureCloudProtobuf)
+# Load Protobuf and gRPC code generation module (backend-only)
+if(SECURECLOUD_BUILD_BACKEND)
+    include(SecureCloudProtobuf)
+endif()
 
 # Load formatting and static analysis tooling module
 include(SecureCloudFormatting)
 
-# Register Protobuf and gRPC contracts target
-add_subdirectory(proto)
+# Register Protobuf and gRPC contracts target (backend-only)
+if(SECURECLOUD_BUILD_BACKEND)
+    add_subdirectory(proto)
+endif()
 
 # Register production source tree
 add_subdirectory(src)

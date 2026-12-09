@@ -158,6 +158,18 @@ flowchart LR
 - **Acceptance Criteria:**
   - Unit + integration tests proving spoofed `X-Forwarded-For` headers from untrusted IPs are ignored, and `50` authenticated users behind a single NAT IP can message concurrently without `429` collisions.
 
+### Epic `POST-006` (`INFRA-007`) — Scoped Platform-Aligned DevSecOps CI/CD Modernization
+- **Priority:** `P0` (Developer velocity & continuous security gate)
+- **Estimated Effort:** `0.5` engineer-week
+- **Component Scope:** `.github/workflows/ci.yml`, `.github/workflows/codeql.yml`, `.github/workflows/security-nightly.yml`, `CMakeLists.txt`, `CMakePresets.json`, `cmake/modules/SecureCloudDependencies.cmake`
+- **Problem Statement:** The MVP monolithic CI workflow rebuilt all 5 backend services + gRPC + Protobuf + libpqxx across macOS, Windows MSVC, and Windows MinGW on every commit (including docs-only PRs), taking 25–40 minutes and lacking SAST, secret scanning, container CVE scanning, SBOM generation, and nightly DAST.
+- **Technical Requirements:**
+  1. **Modular CMake Separation (`SECURECLOUD_BUILD_BACKEND`):** Allow building backend-only on Linux (`ci-linux-backend`) and client-only on macOS/Windows (`ci-macos-client`, `ci-windows-mingw-client`, `ci-windows-msvc-client`) without pulling gRPC/Protobuf/libpqxx on desktop-only runners.
+  2. **Path-Based Scoping (`dorny/paths-filter@v3`):** Skip all C++ builds on docs-only PRs (`< 20 s`), run Linux backend jobs only when backend/common/proto changes, and run cross-platform desktop client jobs only when client/common changes.
+  3. **DevSecOps Security Gates:** Add **Gitleaks** secret scanning and **Trivy** vulnerability/IaC scanning on every PR, **CodeQL** C++20 SAST (`security-extended`), and a nightly workflow generating a **Syft CycloneDX SBOM** plus live Docker Compose TLS 1.3 E2E security verification.
+- **Acceptance Criteria:**
+  - Docs-only PRs finish in `< 30 s`; backend-only PRs build/test exclusively on Linux (`ubuntu-24.04`); client-only PRs build/test across macOS & Windows without compiling backend services; Gitleaks, Trivy, CodeQL, and nightly SBOM/E2E workflows pass cleanly.
+
 ---
 
 ## 4. Phase 8 — Observability, Distributed Tracing & Super-Admin Operations Platform
@@ -430,6 +442,29 @@ flowchart TB
   2. Verify Gateway circuit breakers trip cleanly, Files resumable upload resumes from the exact last verified chunk (`SHA-256`), and Messaging idempotency tokens prevent duplicate messages under aggressive client retries.
 - **Acceptance Criteria:**
   - Automated chaos suite passes with `0` corrupted files, `0` duplicate messages, and full self-healing within `< 30 s` after fault removal.
+
+### Epic `GW-012` (`MSG-014`) — Persistent TLS 1.3 WebSockets (`WSS`) & gRPC-BiDi Push Delivery
+- **Priority:** `P1` (Real-time UX, battery efficiency & signaling prerequisite for Voice/Video)
+- **Estimated Effort:** `2.0` engineer-weeks
+- **Component Scope:** `src/gateway/http/`, `src/messaging/service/`, `proto/securecloud/messaging/v1/`, `src/client/infrastructure/adapters/`
+- **Problem Statement:** The MVP client relies on periodic HTTPS polling (`pollLiveSync()`) every 1–3 seconds. At 10,000+ concurrent users, polling creates unnecessary idle QPS, increases mobile/laptop battery drain, and adds 1–3 s delivery latency.
+- **Technical Requirements:**
+  1. **Authenticated TLS 1.3 WebSocket Endpoint (`WSS /api/v1/realtime/ws`):** Gateway terminates persistent WebSocket connections authenticated via JWT + device binding, bridging to `Messaging` over mTLS gRPC bidirectional streams.
+  2. **Cursor-Backed Hybrid Reliability:** WebSocket pushes encrypted envelopes, delivery/read receipts, presence updates, and silent `AvatarKeyEnvelope` frames in `< 20 ms`, while the existing ScyllaDB sequence-cursor `execute_catch_up_sync()` remains the durable source of truth on reconnect or packet drop.
+  3. **Automatic Polling Fallback:** Desktop and mobile clients transparently fall back to adaptive HTTPS polling behind restrictive enterprise proxies that block WebSocket upgrades.
+- **Acceptance Criteria:**
+  - End-to-end message push latency drops below `25 ms` p95 across 1,000 concurrent WebSocket sessions with `0` lost messages across forced socket disconnects.
+
+### Epic `INFRA-008` — Multi-Gateway NATS Pub/Sub Fan-Out & Bounded Outbox/WAL Dead-Letter Queues (DLQs)
+- **Priority:** `P1` (Horizontal HA scaling & poison-pill resilience)
+- **Estimated Effort:** `1.5` engineer-weeks
+- **Component Scope:** `src/gateway/audit/`, `src/auth/service/`, `src/messaging/audit/`, `src/files/audit/`, `deploy/k8s/`
+- **Problem Statement:** Horizontal scaling to `3+` Gateway replicas requires cross-replica real-time event fan-out (when Alice's message hits `gateway-1` and Bob's WebSocket is on `gateway-2`), and permanently unprocessable outbox/audit records must be quarantined so retry loops never block healthy telemetry.
+- **Technical Requirements:**
+  1. **Lightweight NATS Pub/Sub Fan-Out Bus (`< 30 MiB` RAM):** Route real-time envelope wake-ups and presence broadcasts from `Messaging` to the specific `Gateway` replica holding each target device's active WebSocket—keeping ScyllaDB as the durable message store (avoiding heavy Kafka operational overhead).
+  2. **Bounded Dead-Letter Queues (DLQs):** Add a configurable `max_delivery_attempts` ceiling (`default: 10`) on the Auth, Messaging, and Files transactional outbox relays plus Gateway's disk WAL spool, quarantining poison records into `*_outbox_dlq` / `.dlq` files and incrementing Prometheus `securecloud_dlq_messages_total` alerts.
+- **Acceptance Criteria:**
+  - Multi-replica Gateway WebSocket delivery works across `3` Gateway instances via NATS with `< 5 ms` cross-node fan-out overhead, and injected malformed outbox records quarantine cleanly to DLQ without stalling subsequent valid events.
 
 ---
 

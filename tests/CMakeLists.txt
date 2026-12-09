@@ -43,6 +43,8 @@ else()
 endif()
 
 add_subdirectory(unit)
-add_subdirectory(integration)
+if(SECURECLOUD_BUILD_BACKEND)
+    add_subdirectory(integration)
+endif()
 
 

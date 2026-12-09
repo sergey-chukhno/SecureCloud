@@ -90,6 +90,8 @@ if(APPLE)
     endif()
 endif()
 
+# 1-3. Backend-only dependencies: gRPC, Protobuf, libpqxx
+if(SECURECLOUD_BUILD_BACKEND)
 # 1. Discover gRPC dependency (finds gRPC and its Protobuf dependency via CONFIG mode)
 message(STATUS "[SecureCloud] Discovering gRPC framework...")
 find_package(gRPC CONFIG QUIET)
@@ -228,6 +230,7 @@ if(NOT TARGET securecloud::libpqxx)
         message(FATAL_ERROR "[SecureCloud] libpqxx package found but neither libpqxx::pqxx nor pqxx target is available")
     endif()
 endif()
+endif() # SECURECLOUD_BUILD_BACKEND
 
 # 4. Discover testing dependencies when BUILD_TESTING is enabled
 if(BUILD_TESTING)
@@ -288,7 +291,8 @@ else()
     )
 endif()
 
-# 6. Discover cpp-httplib HTTP runtime framework
+# 6. Discover cpp-httplib HTTP runtime framework (backend-only)
+if(SECURECLOUD_BUILD_BACKEND)
 message(STATUS "[SecureCloud] Discovering cpp-httplib...")
 find_package(httplib CONFIG QUIET)
 if(NOT httplib_FOUND)
@@ -345,6 +349,7 @@ else()
         "    - On MSVC / vcpkg: Ensure vcpkg.json contains \"cpp-httplib\""
     )
 endif()
+endif() # SECURECLOUD_BUILD_BACKEND
 
 # 7. Discover SQLCipher encrypted database engine (client-only)
 if(SECURECLOUD_BUILD_CLIENT)
