@@ -600,6 +600,57 @@ flowchart TB
 
 ---
 
+### Epic `RES-009` — Metadata Protection: Sealed Sender & Privacy-Preserving Directory Lookup
+- **Priority:** `P1` (Eliminates server-visible social graph & search-query metadata)
+- **Estimated Effort:** `3.0` engineer-weeks
+- **Component Scope:** `src/auth/service/`, `src/gateway/http/`, `src/messaging/service/`, `src/client/domain/crypto/`
+- **Technical Requirements:**
+  1. **Sealed Sender (Anonymous Sender Envelopes):** `Auth` issues short-lived Ed25519 sender certificates; clients seal their sender identity inside an HPKE envelope encrypted to the recipient's identity key so `Gateway` and `Messaging` observe only the destination mailbox—never who sent the message.
+  2. **Privacy-Preserving Directory Lookup (OPRF / Blinded Handle Hashing):** Replace plaintext `GET /api/v1/users/directory?q=...` queries with blinded OPRF / Argon2id handle tokens so the server cannot log which contacts a user searches for.
+  3. **Optional Constant-Rate Cover Traffic Mode:** Allow high-threat profiles to emit indistinguishable padded dummy frames alongside real traffic (`512 B` / `2 KiB` / `8 KiB` / `64 KiB` buckets).
+- **Acceptance Criteria:**
+  - Server logs and ScyllaDB message envelopes contain zero sender identity metadata for Sealed Sender deliveries, and directory lookup queries never transmit raw plaintext handles.
+
+---
+
+### Epic `RES-010` — Device-Bound Tokens via DPoP (RFC 9449)
+- **Priority:** `P0` (Neutralizes stolen JWT bearer-token replay attacks)
+- **Estimated Effort:** `1.5` engineer-weeks
+- **Component Scope:** `src/gateway/http/auth/`, `src/auth/service/`, `src/client/infrastructure/adapters/`
+- **Technical Requirements:**
+  1. Bind every issued JWT access token (`cnf.jkt` thumbprint) to the device's registered Ed25519 public key.
+  2. Require a per-request signed `DPoP` HTTP proof header (`htm`, `htu`, `iat`, `jti`, `ath`) verified at `Gateway` (`AuthenticationMiddleware`) with bounded replay-cache protection.
+- **Acceptance Criteria:**
+  - Replaying a captured valid JWT access token from a different host/key without a matching Ed25519 `DPoP` signature is rejected with `HTTP 401` and logged as a high-severity security audit event.
+
+---
+
+### Epic `RES-011` — Hardware-Backed Non-Exportable Keys, Anti-Capture & Vault Auto-Lock
+- **Priority:** `P1` (Endpoint & shoulder-surfing / malware anti-exfiltration defense)
+- **Estimated Effort:** `2.0` engineer-weeks
+- **Component Scope:** `src/client/infrastructure/`, `src/client/ui/`
+- **Technical Requirements:**
+  1. **Hardware Key Binding:** Store device identity keys and SQLCipher master KEKs in **Apple Secure Enclave**, **Windows TPM 2.0**, or **YubiKey PIV / FIDO2**, preventing offline key cloning even after full disk/RAM exfiltration.
+  2. **OS Screen-Capture Exclusion:** Enable `NSWindowSharingNone` (macOS) and `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)` (Windows) with a user-configurable toggle.
+  3. **Clipboard Auto-Clear & Idle Vault Auto-Lock:** Automatically wipe copied recovery phrases / safety numbers from the OS clipboard after `30 s`, and immediately lock the SQLCipher vault + clear in-memory message buffers on OS screen-lock or configurable idle timeout.
+- **Acceptance Criteria:**
+  - Screen-recording tools capture a blank window when capture protection is enabled; clipboard clears automatically after `30 s`; OS lock triggers immediate vault lock.
+
+---
+
+### Epic `RES-012` — Distroless Hardened Runtime, Continuous Fuzzing & M-of-N Signed Releases
+- **Priority:** `P1` (Infrastructure zero-trust, memory-safety assurance & supply-chain integrity)
+- **Estimated Effort:** `2.5` engineer-weeks
+- **Component Scope:** `deploy/docker/`, `deploy/k8s/`, `tests/fuzz/`, `.github/workflows/`
+- **Technical Requirements:**
+  1. **Hardened Container Runtime:** Run all 5 C++20 microservices as distroless, non-root, `readOnlyRootFilesystem: true`, `CAP_DROP=ALL`, custom `seccomp-bpf` containers (with optional Confidential VM deployment on AMD SEV-SNP / Intel TDX).
+  2. **Continuous Fuzzing & Formal Protocol Verification:** Add `libFuzzer` + `ASan`/`UBSan`/`TSan` targets for `X3DH`, `DoubleRatchet`, `FileCryptoEngine`, `AvatarKeyEnvelope`, `TrustedProxyIpResolver`, and Gateway HTTP/JSON parsers, plus symbolic handshake/revocation proofs in Tamarin/ProVerif.
+  3. **M-of-N Threshold-Signed Client Updates (TUF):** Require `2-of-3` independent maintainer hardware-key Ed25519 signatures on release update manifests + reproducible C++20 builds so a single compromised CI runner or developer laptop cannot push a malicious update.
+- **Acceptance Criteria:**
+  - All 5 containers pass CIS Docker/K8s benchmark checks with zero writable rootfs paths; 24-hour fuzzing corpus achieves `0` sanitizer crashes; TUF verifier rejects any manifest with `< 2` valid maintainer signatures.
+
+---
+
 ## 7. Phase 11 — Smart UX/UI, Scalable Group E2EE (`MLS`) & Multi-Platform Ecosystem
 
 **Objective:** Elevate SecureCloud from a high-assurance 1:1 / small-group messaging tool into a complete, effortless daily-driver secure collaboration platform across desktop and mobile without sacrificing cryptographic rigor.
