@@ -40,6 +40,19 @@
       }
     },
     {
+      "name": "ci-linux-backend",
+      "displayName": "CI Linux Backend-Only Preset",
+      "description": "Backend microservices and integration tests on Linux (client disabled)",
+      "inherits": "ci-linux",
+      "binaryDir": "${sourceDir}/build/ci-linux-backend",
+      "cacheVariables": {
+        "CMAKE_C_FLAGS_DEBUG": "-g1",
+        "CMAKE_CXX_FLAGS_DEBUG": "-g1",
+        "SECURECLOUD_BUILD_BACKEND": "ON",
+        "SECURECLOUD_BUILD_CLIENT": "OFF"
+      }
+    },
+    {
       "name": "ci-macos",
       "displayName": "CI macOS Build Preset",
       "description": "Strict build configuration for macOS CI environment",
@@ -50,6 +63,17 @@
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
         "CMAKE_C_FLAGS_DEBUG": "-g1",
         "CMAKE_CXX_FLAGS_DEBUG": "-g1"
+      }
+    },
+    {
+      "name": "ci-macos-client",
+      "displayName": "CI macOS Client-Only Preset",
+      "description": "Qt6 desktop client and unit tests on macOS (backend disabled)",
+      "inherits": "ci-macos",
+      "binaryDir": "${sourceDir}/build/ci-macos-client",
+      "cacheVariables": {
+        "SECURECLOUD_BUILD_BACKEND": "OFF",
+        "SECURECLOUD_BUILD_CLIENT": "ON"
       }
     },
     {
@@ -96,6 +120,28 @@
         "CMAKE_CXX_FLAGS_DEBUG": "-g1",
         "CMAKE_EXE_LINKER_FLAGS_DEBUG": "-fuse-ld=lld",
         "CMAKE_SHARED_LINKER_FLAGS_DEBUG": "-fuse-ld=lld"
+      }
+    },
+    {
+      "name": "ci-windows-msvc-client",
+      "displayName": "CI Windows MSVC Client-Only Preset",
+      "description": "Qt6 desktop client and unit tests on Windows MSVC (backend disabled)",
+      "inherits": "ci-windows-msvc",
+      "binaryDir": "${sourceDir}/build/ci-windows-msvc-client",
+      "cacheVariables": {
+        "SECURECLOUD_BUILD_BACKEND": "OFF",
+        "SECURECLOUD_BUILD_CLIENT": "ON"
+      }
+    },
+    {
+      "name": "ci-windows-mingw-client",
+      "displayName": "CI Windows MinGW Client-Only Preset",
+      "description": "Qt6 desktop client and unit tests on Windows MinGW (backend disabled)",
+      "inherits": "ci-windows-mingw",
+      "binaryDir": "${sourceDir}/build/ci-windows-mingw-client",
+      "cacheVariables": {
+        "SECURECLOUD_BUILD_BACKEND": "OFF",
+        "SECURECLOUD_BUILD_CLIENT": "ON"
       }
     },
     {
@@ -149,6 +195,26 @@
       "name": "ci-windows-mingw",
       "displayName": "Build CI Windows MinGW",
       "configurePreset": "ci-windows-mingw"
+    },
+    {
+      "name": "ci-linux-backend",
+      "displayName": "Build CI Linux Backend",
+      "configurePreset": "ci-linux-backend"
+    },
+    {
+      "name": "ci-macos-client",
+      "displayName": "Build CI macOS Client",
+      "configurePreset": "ci-macos-client"
+    },
+    {
+      "name": "ci-windows-msvc-client",
+      "displayName": "Build CI Windows MSVC Client",
+      "configurePreset": "ci-windows-msvc-client"
+    },
+    {
+      "name": "ci-windows-mingw-client",
+      "displayName": "Build CI Windows MinGW Client",
+      "configurePreset": "ci-windows-mingw-client"
     },
     {
       "name": "ci-windows",
@@ -209,6 +275,49 @@
       "displayName": "Test CI Windows MinGW",
       "configurePreset": "ci-windows-mingw",
       "environment": {
+        "PATH": "C:/msys64/ucrt64/bin;C:/msys64/mingw64/bin;C:/msys64/usr/bin;$penv{PATH}"
+      },
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "ci-linux-backend",
+      "displayName": "Test CI Linux Backend",
+      "configurePreset": "ci-linux-backend",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "ci-macos-client",
+      "displayName": "Test CI macOS Client",
+      "configurePreset": "ci-macos-client",
+      "environment": {
+        "QT_QPA_PLATFORM": "offscreen"
+      },
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "ci-windows-msvc-client",
+      "displayName": "Test CI Windows MSVC Client",
+      "configurePreset": "ci-windows-msvc-client",
+      "environment": {
+        "QT_QPA_PLATFORM": "offscreen",
+        "PATH": "${sourceDir}/build/ci-windows-msvc-client/vcpkg_installed/x64-windows/debug/bin;${sourceDir}/build/ci-windows-msvc-client/vcpkg_installed/x64-windows/bin;$penv{PATH}"
+      },
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "ci-windows-mingw-client",
+      "displayName": "Test CI Windows MinGW Client",
+      "configurePreset": "ci-windows-mingw-client",
+      "environment": {
+        "QT_QPA_PLATFORM": "offscreen",
         "PATH": "C:/msys64/ucrt64/bin;C:/msys64/mingw64/bin;C:/msys64/usr/bin;$penv{PATH}"
       },
       "output": {

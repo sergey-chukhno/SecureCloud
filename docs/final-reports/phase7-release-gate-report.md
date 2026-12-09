@@ -51,3 +51,22 @@ To eliminate the fail-open risk of future endpoints silently landing in a permis
 - `SECURECLOUD_GATEWAY_TRUSTED_PROXY_CIDRS` defaults to **empty** (fail-closed: `X-Forwarded-For` is ignored unless operators explicitly configure trusted IPv4/IPv6 CIDRs, validated at startup).
 - When `req.remote_addr` matches a trusted CIDR, `TrustedProxyIpResolver` walks `X-Forwarded-For` **right-to-left**, skipping trusted proxy hops and stopping at the **first untrusted IP**—defeating client-injected left-side spoofed headers (`X-Forwarded-For: fake-ip, real-client-ip`).
 - On `HTTP 429`, `GatewayAuditObservation` records the resolved real client IP in `client_ip` and the matched tier in `metadata["tier"]` for ClickHouse SOC analytics.
+
+---
+
+## Card 2b (`POST-006` / `INFRA-007`) — Scoped Platform-Aligned DevSecOps CI/CD Modernization
+
+### 1. Problem Statement & Rationale
+- **Platform Alignment:** SecureCloud's 5 backend microservices (`auth`, `gateway`, `messaging`, `files`, `audit`) deploy exclusively in Linux containers, while `securecloud-client` ships natively on macOS, Windows, and Linux. Compiling gRPC/Protobuf/libpqxx and all 5 backend services on Windows MSVC/MinGW caused 25–40 minute CI runs with no production relevance.
+- **Scope Isolation:** Docs-only and single-component PRs previously triggered full 3-platform C++ builds.
+- **DevSecOps Shift-Left:** Added automated secret scanning, CVE/IaC scanning, C++20 SAST, CycloneDX SBOM generation, and nightly Compose DAST/E2E verification.
+
+### 2. Implementation Summary
+- **Modular CMake Separation:** Added `SECURECLOUD_BUILD_BACKEND` (`ON` by default) across `CMakeLists.txt`, `SecureCloudDependencies.cmake`, `src/common/CMakeLists.txt`, `src/CMakeLists.txt`, `tests/CMakeLists.txt`, and `tests/unit/CMakeLists.txt`, plus scoped presets (`ci-linux-backend`, `ci-macos-client`, `ci-windows-msvc-client`, `ci-windows-mingw-client`) in `CMakePresets.json`.
+  - Verified locally: `ci-macos-client` skips `gRPC`/`Protobuf`/`libpqxx`/`cpp-httplib` completely, compiles only `102` targets in `61 s`, and passes `--smoke-test`.
+- **Path-Scoped CI Pipeline (`.github/workflows/ci.yml`):** Uses `dorny/paths-filter@v3` to route backend PRs to `ubuntu-24.04` (`ci-linux-backend`), client PRs to `macos-15` (`ci-macos-client`) + `windows-2022` (`ci-windows-mingw-client`), and skips C++ builds on docs-only PRs.
+- **DevSecOps Workflows:**
+  - `security-scans` in `ci.yml`: **Gitleaks** secret scan + **Trivy** filesystem/IaC/dependency SARIF scan on every PR.
+  - `.github/workflows/codeql.yml`: GitHub **CodeQL** C++20 SAST (`security-extended,security-and-quality`).
+  - `.github/workflows/security-nightly.yml`: **Syft** CycloneDX SBOM artifact + live Docker Compose TLS 1.3 E2E security suite.
+- **Roadmap Alignment:** Added `INFRA-007` (DevSecOps CI/CD), `GW-012 / MSG-014` (Persistent TLS 1.3 WebSockets + cursor-sync fallback), and `INFRA-008` (Multi-Gateway NATS Pub/Sub Fan-Out + Bounded Outbox/WAL DLQs) to `docs/final-reports/post-mvp-roadmap-and-backlog.md`.

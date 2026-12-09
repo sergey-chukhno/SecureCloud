@@ -60,13 +60,19 @@ class ForwardingSecureStorage final : public ISecureStorage {
 class WorkspaceViewModelGroupPersistenceTest : public ::testing::Test {
   protected:
     void SetUp() override {
-        temp_dir_ = std::filesystem::temp_directory_path() / "sc_vm_group_persistence_test";
-        std::filesystem::remove_all(temp_dir_);
+        const auto* info = ::testing::UnitTest::GetInstance()->current_test_info();
+        const std::string suffix = (info != nullptr) ? info->name() : "default";
+        temp_dir_ = std::filesystem::temp_directory_path() / ("sc_vm_group_persistence_test_" + suffix);
+        std::error_code ec;
+        std::filesystem::remove_all(temp_dir_, ec);
         std::filesystem::create_directories(temp_dir_);
         db_path_ = (temp_dir_ / "workspace.db").string();
     }
 
-    void TearDown() override { std::filesystem::remove_all(temp_dir_); }
+    void TearDown() override {
+        std::error_code ec;
+        std::filesystem::remove_all(temp_dir_, ec);
+    }
 
     std::unique_ptr<ClientApplication> create_persistent_app(std::shared_ptr<MemorySecureStorage> shared_storage) {
         ClientConfig config = ClientConfig::create_default();

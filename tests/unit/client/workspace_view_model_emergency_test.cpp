@@ -61,8 +61,11 @@ struct QmlWarningCapture {
 
     static void handler(QtMsgType type, const QMessageLogContext& context, const QString& msg) {
         if (type == QtWarningMsg || type == QtCriticalMsg || type == QtFatalMsg) {
+            const bool is_font_qpa =
+                (context.category != nullptr && std::string_view(context.category) == "qt.qpa.fonts");
             const std::string text = msg.toStdString();
-            if (text.find("qt.qpa.fonts") == std::string::npos) {
+            if (!is_font_qpa && text.find("qt.qpa.fonts") == std::string::npos &&
+                text.find("Populating font family aliases") == std::string::npos) {
                 warnings.push_back(text);
             }
         }

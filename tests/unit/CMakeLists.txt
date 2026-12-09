@@ -1,3 +1,4 @@
+if(SECURECLOUD_BUILD_BACKEND)
 add_executable(securecloud_unit_smoke_test
         smoke_test.cpp
 )
@@ -3721,9 +3722,10 @@ target_link_libraries(securecloud_audit_diagnostics_test PRIVATE
 )
 
 gtest_discover_tests(securecloud_audit_diagnostics_test ${SECURECLOUD_TEST_PROPERTIES})
+endif() # SECURECLOUD_BUILD_BACKEND
 
 # Desktop Client Foundation Test Suite (CLIENT-001-T01 through CLIENT-001-T05)
-if(Qt6_FOUND)
+if(SECURECLOUD_BUILD_CLIENT AND Qt6_FOUND)
     add_executable(securecloud_client_foundation_test
         client/client_foundation_test.cpp
         client/client_config_test.cpp
@@ -3868,8 +3870,9 @@ if(Qt6_FOUND)
     )
     add_dependencies(securecloud_client_performance_benchmark_test securecloud-client)
     gtest_discover_tests(securecloud_client_performance_benchmark_test ${SECURECLOUD_TEST_PROPERTIES})
-endif()
+endif() # SECURECLOUD_BUILD_CLIENT AND Qt6_FOUND
 
+if(SECURECLOUD_BUILD_BACKEND)
 # Gateway Audit Event Factory & Local Validation Test Suite (AUDIT-012-T02)
 add_executable(securecloud_gateway_audit_event_factory_test
         gateway/gateway_audit_event_factory_test.cpp
@@ -4228,3 +4231,4 @@ target_link_libraries(securecloud_files_grpc_audit_client_test PRIVATE
 )
 
 gtest_discover_tests(securecloud_files_grpc_audit_client_test ${SECURECLOUD_TEST_PROPERTIES})
+endif() # SECURECLOUD_BUILD_BACKEND

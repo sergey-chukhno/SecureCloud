@@ -406,7 +406,8 @@ TEST_F(MessagingServiceSubmissionTest, DuplicateReplayReturnsCachedResponse) {
 
     EXPECT_EQ(resp1.message_id(), resp2.message_id());
     EXPECT_EQ(resp1.conversation_id(), resp2.conversation_id());
-    EXPECT_NEAR(resp1.accepted_at_unix_ms(), resp2.accepted_at_unix_ms(), 100);
+    EXPECT_NEAR(static_cast<double>(resp1.accepted_at_unix_ms()), static_cast<double>(resp2.accepted_at_unix_ms()),
+                100.0);
 
     EXPECT_EQ(message_repo_->saved_messages.size(), 1u);
     EXPECT_EQ(delivery_repo_->saved_pending.size(), 1u);

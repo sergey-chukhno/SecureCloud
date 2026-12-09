@@ -15,6 +15,7 @@ target_link_libraries(securecloud_common_core PUBLIC
     OpenSSL::Crypto
 )
 
+if(SECURECLOUD_BUILD_BACKEND)
 add_library(securecloud_common STATIC
     src/security/mtls_config.cpp
     src/configuration/configuration_source.cpp
@@ -45,3 +46,4 @@ target_link_libraries(securecloud_common PUBLIC
 if(WIN32)
     target_link_libraries(securecloud_common PUBLIC ws2_32)
 endif()
+endif() # SECURECLOUD_BUILD_BACKEND

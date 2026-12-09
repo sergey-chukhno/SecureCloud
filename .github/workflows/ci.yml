@@ -12,15 +12,110 @@ concurrency:
 
 permissions:
   contents: read
+  security-events: write
 
 jobs:
   # ============================================================================
-  # Canonical Quality Gate (macOS Apple Silicon arm64)
-  # Runs formatting check, clang-tidy static analysis, and contract smoke tests.
-  # Avoids duplicating expensive static analysis across multiple platform jobs.
+  # 1. Path-Based Scope Detection (INFRA-007)
+  # Prevents docs-only PRs from triggering C++ builds and scopes backend vs
+  # desktop-client builds to only the affected platform matrix.
+  # ============================================================================
+  changes:
+    name: Detect Changed Scopes
+    runs-on: ubuntu-24.04
+    outputs:
+      backend: ${{ steps.filter.outputs.backend }}
+      client: ${{ steps.filter.outputs.client }}
+      common_or_proto: ${{ steps.filter.outputs.common_or_proto }}
+      cpp_any: ${{ steps.filter.outputs.cpp_any }}
+      ci_config: ${{ steps.filter.outputs.ci_config }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Classify changed paths
+        uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            backend:
+              - 'src/auth/**'
+              - 'src/gateway/**'
+              - 'src/messaging/**'
+              - 'src/files/**'
+              - 'src/audit/**'
+              - 'tests/unit/auth/**'
+              - 'tests/unit/gateway/**'
+              - 'tests/unit/messaging/**'
+              - 'tests/unit/files/**'
+              - 'tests/unit/audit/**'
+              - 'tests/integration/**'
+              - 'deploy/**'
+            client:
+              - 'src/client/**'
+              - 'tests/unit/client/**'
+            common_or_proto:
+              - 'proto/**'
+              - 'src/common/**'
+              - 'cmake/**'
+              - 'CMakeLists.txt'
+              - 'CMakePresets.json'
+              - 'src/CMakeLists.txt'
+              - 'tests/CMakeLists.txt'
+              - 'tests/unit/CMakeLists.txt'
+            cpp_any:
+              - 'src/**'
+              - 'tests/**'
+              - 'proto/**'
+              - 'cmake/**'
+              - 'CMakeLists.txt'
+              - 'CMakePresets.json'
+            ci_config:
+              - '.github/workflows/ci.yml'
+
+  # ============================================================================
+  # 2. DevSecOps Security Scans (Runs on EVERY PR, including docs — < 30s)
+  # ============================================================================
+  security-scans:
+    name: DevSecOps Security Scans (Gitleaks + Trivy)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Secret Scanning (Gitleaks)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Filesystem, IaC & Dependency Vulnerability Scan (Trivy)
+        run: |
+          docker run --rm \
+            -v "${{ github.workspace }}:/workspace" \
+            -w /workspace \
+            aquasec/trivy:latest fs . \
+            --format sarif \
+            --output trivy-results.sarif \
+            --severity CRITICAL,HIGH \
+            --ignore-unfixed \
+            --exit-code 0
+
+      - name: Upload Trivy SARIF to GitHub Security
+        uses: github/codeql-action/upload-sarif@v3
+        if: always() && hashFiles('trivy-results.sarif') != ''
+        with:
+          sarif_file: trivy-results.sarif
+
+  # ============================================================================
+  # 3. Canonical Quality Gates (macOS arm64 — Formatting, Clang-Tidy, Contracts)
+  # Uses macOS Homebrew toolchain matching developer workstations (client skipped).
   # ============================================================================
   quality-gates:
-    name: Quality Gates (Formatting, Clang-Tidy, Contracts)
+    name: Quality Gates (Format, Clang-Tidy, Contracts)
+    needs: changes
+    if: github.event_name == 'push' || needs.changes.outputs.cpp_any == 'true' || needs.changes.outputs.ci_config == 'true'
     runs-on: macos-15
     steps:
       - name: Checkout repository
@@ -30,22 +125,22 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/Library/Caches/Homebrew
-          key: brew-macos15-${{ hashFiles('.github/workflows/ci.yml') }}
+          key: brew-macos15-quality-${{ hashFiles('.github/workflows/ci.yml') }}
           restore-keys: |
-            brew-macos15-
+            brew-macos15-quality-
 
-      - name: Install Homebrew dependencies
+      - name: Install Quality Gate Dependencies
         env:
           HOMEBREW_NO_AUTO_UPDATE: 1
           HOMEBREW_NO_INSTALL_UPGRADE: 1
         run: |
-          brew install openssl@3 protobuf grpc googletest llvm@18 ninja nlohmann-json cpp-httplib libpqxx libpq sqlcipher
-          echo "$(brew --prefix llvm@18)/bin" >> $GITHUB_PATH
-          echo "/opt/homebrew/opt/libpq/bin" >> $GITHUB_PATH
+          brew install openssl@3 protobuf grpc googletest llvm@18 ninja nlohmann-json cpp-httplib libpqxx libpq
+          echo "$(brew --prefix llvm@18)/bin" >> "$GITHUB_PATH"
+          echo "/opt/homebrew/opt/libpq/bin" >> "$GITHUB_PATH"
 
-      - name: Configure CMake with Static Analysis
+      - name: Configure CMake (Backend-Only with Static Analysis)
         run: |
-          cmake --preset ci-macos -DENABLE_CLANG_TIDY=ON
+          cmake --preset ci-macos -DENABLE_CLANG_TIDY=ON -DSECURECLOUD_BUILD_CLIENT=OFF
 
       - name: Check Formatting (.clang-format)
         run: |
@@ -53,17 +148,98 @@ jobs:
 
       - name: Run Clang-Tidy & Build Contract Targets
         run: |
-          cmake --build --preset ci-macos --target securecloud_proto_smoke_test
+          cmake --build --preset ci-macos --target securecloud_proto_smoke_test --parallel
 
       - name: Validate Generated Protobuf & gRPC Contracts
         run: |
           cmake --build --preset ci-macos --target verify-contracts
 
   # ============================================================================
-  # Native macOS Build & Test Job (Apple Silicon arm64)
+  # 4. Linux Backend Microservices Build & Test (Debian Trixie = Production Parity)
   # ============================================================================
-  macos-build-test:
-    name: macOS (AppleClang / arm64)
+  linux-backend-build-test:
+    name: Linux Backend (Debian Trixie / GCC / 5 Services)
+    needs: changes
+    if: github.event_name == 'push' || needs.changes.outputs.backend == 'true' || needs.changes.outputs.common_or_proto == 'true' || needs.changes.outputs.ci_config == 'true'
+    runs-on: ubuntu-24.04
+    container:
+      image: debian:trixie
+    steps:
+      - name: Install Debian Trixie Backend Dependencies
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            build-essential g++ cmake ninja-build pkg-config git ca-certificates curl python3 \
+            libgrpc++-dev libprotobuf-dev protobuf-compiler protobuf-compiler-grpc \
+            libpqxx-dev libpq-dev libssl-dev nlohmann-json3-dev libgtest-dev libgmock-dev
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Expose GitHub Actions Cache Credentials for sccache
+        uses: actions/github-script@v7
+        with:
+          script: |
+            core.exportVariable('ACTIONS_CACHE_URL', process.env.ACTIONS_CACHE_URL || '');
+            core.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN || '');
+            core.exportVariable('ACTIONS_CACHE_SERVICE_V2', process.env.ACTIONS_CACHE_SERVICE_V2 || 'on');
+            core.exportVariable('ACTIONS_RESULTS_URL', process.env.ACTIONS_RESULTS_URL || '');
+
+      - name: Setup sccache
+        uses: mozilla-actions/sccache-action@v0.0.11
+        env:
+          SCCACHE_GHA_ENABLED: "true"
+          ACTIONS_CACHE_URL: ${{ env.ACTIONS_CACHE_URL }}
+          ACTIONS_RUNTIME_TOKEN: ${{ env.ACTIONS_RUNTIME_TOKEN }}
+          ACTIONS_CACHE_SERVICE_V2: "on"
+          ACTIONS_RESULTS_URL: ${{ env.ACTIONS_RESULTS_URL }}
+
+      - name: Configure sccache Environment
+        env:
+          SCCACHE_GHA_ENABLED: "true"
+          ACTIONS_CACHE_URL: ${{ env.ACTIONS_CACHE_URL }}
+          ACTIONS_RUNTIME_TOKEN: ${{ env.ACTIONS_RUNTIME_TOKEN }}
+          ACTIONS_CACHE_SERVICE_V2: "on"
+          ACTIONS_RESULTS_URL: ${{ env.ACTIONS_RESULTS_URL }}
+        run: |
+          echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
+          echo "ACTIONS_CACHE_URL=${ACTIONS_CACHE_URL}" >> "$GITHUB_ENV"
+          echo "ACTIONS_RUNTIME_TOKEN=${ACTIONS_RUNTIME_TOKEN}" >> "$GITHUB_ENV"
+          echo "ACTIONS_CACHE_SERVICE_V2=on" >> "$GITHUB_ENV"
+          echo "ACTIONS_RESULTS_URL=${ACTIONS_RESULTS_URL}" >> "$GITHUB_ENV"
+          echo "CMAKE_C_COMPILER_LAUNCHER=sccache" >> "$GITHUB_ENV"
+          echo "CMAKE_CXX_COMPILER_LAUNCHER=sccache" >> "$GITHUB_ENV"
+          sccache --stop-server 2>/dev/null || true
+          sccache --start-server
+
+      - name: Generate Development PKI Certificates
+        run: |
+          bash scripts/generate-dev-pki.sh --force
+
+      - name: Configure CMake (Linux Backend-Only)
+        run: |
+          cmake --preset ci-linux-backend -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
+
+      - name: Build All Backend Targets
+        run: |
+          cmake --build --preset ci-linux-backend --parallel
+
+      - name: Show sccache Stats
+        run: |
+          sccache --show-stats
+
+      - name: Execute Backend CTest Suite
+        run: |
+          ctest --preset ci-linux-backend --output-on-failure --parallel 4
+
+  # ============================================================================
+  # 5. macOS Desktop Client Build & Test (Client-Only, Zero Backend/gRPC)
+  # ============================================================================
+  macos-client-build-test:
+    name: macOS Desktop Client (AppleClang / arm64 / Qt6)
+    needs: changes
+    if: github.event_name == 'push' || needs.changes.outputs.client == 'true' || needs.changes.outputs.common_or_proto == 'true' || needs.changes.outputs.ci_config == 'true'
     runs-on: macos-15
     steps:
       - name: Checkout repository
@@ -104,57 +280,51 @@ jobs:
           echo "CMAKE_CXX_COMPILER_LAUNCHER=sccache" >> "$GITHUB_ENV"
           sccache --stop-server 2>/dev/null || true
           sccache --start-server
-          sccache --show-stats
 
       - name: Restore Homebrew Bottle Cache
         uses: actions/cache@v4
         with:
           path: ~/Library/Caches/Homebrew
-          key: brew-macos15-${{ hashFiles('.github/workflows/ci.yml') }}
+          key: brew-macos15-client-${{ hashFiles('.github/workflows/ci.yml') }}
           restore-keys: |
-            brew-macos15-
+            brew-macos15-client-
 
-      - name: Install Homebrew dependencies
+      - name: Install macOS Client Dependencies (No gRPC/Protobuf/libpqxx)
         env:
           HOMEBREW_NO_AUTO_UPDATE: 1
           HOMEBREW_NO_INSTALL_UPGRADE: 1
         run: |
-          brew install openssl@3 protobuf grpc googletest ninja nlohmann-json cpp-httplib libpqxx libpq sqlcipher
+          brew install openssl@3 googletest ninja nlohmann-json sqlcipher qt@6
           echo "/opt/homebrew/opt/openssl@3/bin" >> "$GITHUB_PATH"
-          echo "/opt/homebrew/opt/libpq/bin" >> "$GITHUB_PATH"
+          echo "/opt/homebrew/opt/qt@6/bin" >> "$GITHUB_PATH"
 
-      - name: Generate Development PKI Certificates
+      - name: Configure CMake (macOS Client-Only)
         run: |
-          bash scripts/generate-dev-pki.sh --force
+          cmake --preset ci-macos-client -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
 
-      - name: Configure CMake
+      - name: Build Desktop Client & Tests
         run: |
-          cmake --preset ci-macos -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
-
-      - name: Build All Targets
-        run: |
-          cmake --build --preset ci-macos --parallel
+          cmake --build --preset ci-macos-client --parallel
 
       - name: Show sccache Stats
         run: |
           sccache --show-stats
 
-      - name: Execute CTest Suite
+      - name: Execute Client CTest Suite
+        env:
+          QT_QPA_PLATFORM: offscreen
         run: |
-          ctest --preset ci-macos --output-on-failure --parallel 4
+          ctest --preset ci-macos-client --output-on-failure --exclude-regex "ClientPerformanceBenchmarkTest|EmergencyPanicWipeIntegrationTest|EmergencyWipePipelineTest" --parallel 4
+          ctest --preset ci-macos-client --output-on-failure -R "EmergencyPanicWipeIntegrationTest|EmergencyWipePipelineTest" --parallel 1
 
   # ============================================================================
-  # Native Windows MSVC Build & Test Job (MSVC 2022 / vcpkg)
+  # 6. Windows Desktop Client Build & Test (MinGW UCRT64 / Qt6, Client-Only)
   # ============================================================================
-  windows-msvc-build-test:
-    name: Windows (MSVC 2022 / vcpkg)
+  windows-mingw-client-build-test:
+    name: Windows Desktop Client (MinGW UCRT64 / Qt6)
+    needs: changes
+    if: github.event_name == 'push' || needs.changes.outputs.client == 'true' || needs.changes.outputs.common_or_proto == 'true' || needs.changes.outputs.ci_config == 'true'
     runs-on: windows-2022
-    env:
-      VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/.vcpkg_archives
-      VCPKG_BINARY_SOURCES: "clear;files,${{ github.workspace }}/.vcpkg_archives,readwrite"
-      VCPKG_DOWNLOADS: ${{ github.workspace }}/.vcpkg_downloads
-      SCCACHE_GHA_ENABLED: "true"
-      ACTIONS_CACHE_SERVICE_V2: "on"
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -162,215 +332,16 @@ jobs:
       - name: Configure Windows Defender Exclusions
         shell: pwsh
         run: |
-          Write-Host "Disabling Windows Defender Realtime Monitoring for CI build performance..."
-          Set-MpPreference -DisableRealtimeMonitoring $true
-          Add-MpPreference -ExclusionPath "${{ github.workspace }}", "C:\vcpkg", "D:\a", "$env:TEMP"
-
-      - name: Expose GitHub Actions Cache Credentials for sccache
-        uses: actions/github-script@v7
-        with:
-          script: |
-            core.exportVariable('ACTIONS_CACHE_URL', process.env.ACTIONS_CACHE_URL || '');
-            core.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN || '');
-            core.exportVariable('ACTIONS_CACHE_SERVICE_V2', process.env.ACTIONS_CACHE_SERVICE_V2 || 'on');
-            core.exportVariable('ACTIONS_RESULTS_URL', process.env.ACTIONS_RESULTS_URL || '');
-            core.exportVariable('SCCACHE_GHA_ENABLED', 'true');
-
-      - name: Setup sccache
-        uses: mozilla-actions/sccache-action@v0.0.11
-        env:
-          SCCACHE_GHA_ENABLED: "true"
-          ACTIONS_CACHE_URL: ${{ env.ACTIONS_CACHE_URL }}
-          ACTIONS_RUNTIME_TOKEN: ${{ env.ACTIONS_RUNTIME_TOKEN }}
-          ACTIONS_CACHE_SERVICE_V2: "on"
-          ACTIONS_RESULTS_URL: ${{ env.ACTIONS_RESULTS_URL }}
-
-      - name: Configure sccache Environment
-        shell: pwsh
-        env:
-          SCCACHE_GHA_ENABLED: "true"
-          ACTIONS_CACHE_URL: ${{ env.ACTIONS_CACHE_URL }}
-          ACTIONS_RUNTIME_TOKEN: ${{ env.ACTIONS_RUNTIME_TOKEN }}
-          ACTIONS_CACHE_SERVICE_V2: "on"
-          ACTIONS_RESULTS_URL: ${{ env.ACTIONS_RESULTS_URL }}
-        run: |
-          "SCCACHE_GHA_ENABLED=true" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          "ACTIONS_CACHE_URL=$env:ACTIONS_CACHE_URL" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          "ACTIONS_RUNTIME_TOKEN=$env:ACTIONS_RUNTIME_TOKEN" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          "ACTIONS_CACHE_SERVICE_V2=on" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          "ACTIONS_RESULTS_URL=$env:ACTIONS_RESULTS_URL" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          "CMAKE_C_COMPILER_LAUNCHER=sccache" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          "CMAKE_CXX_COMPILER_LAUNCHER=sccache" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          & sccache --stop-server 2>$null
-          & sccache --start-server
-          & sccache --show-stats
-
-      - name: Set up MSVC Developer Command Prompt
-        uses: ilammy/msvc-dev-cmd@v1
-
-      - name: Configure Ninja build system path
-        shell: pwsh
-        run: |
-          "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-
-      - name: Ensure vcpkg baseline commit
-        shell: pwsh
-        run: |
-          git -C $env:VCPKG_INSTALLATION_ROOT cat-file -e b322364f06308bdd24823f9d8f03fe0cc86fd46f 2>$null
-          if ($LASTEXITCODE -ne 0) {
-            Write-Host "Fetching specific vcpkg baseline commit..."
-            git -C $env:VCPKG_INSTALLATION_ROOT fetch --depth=1 origin b322364f06308bdd24823f9d8f03fe0cc86fd46f
-          }
-
-      - name: Compute vcpkg & MSVC ABI cache key
-        id: vcpkg-abi
-        shell: pwsh
-        run: |
-          $clVer = (cl.exe 2>&1 | Select-Object -First 1).Trim()
-          $vcpkgCmakeSha = (git -C $env:VCPKG_INSTALLATION_ROOT rev-parse HEAD:scripts/cmake).Trim()
-          $tripletHash = (Get-FileHash "$env:VCPKG_INSTALLATION_ROOT/triplets/x64-windows.cmake" -Algorithm SHA256).Hash
-          $raw = "$clVer|$vcpkgCmakeSha|$tripletHash"
-          $stream = [IO.MemoryStream]::new([Text.Encoding]::UTF8.GetBytes($raw))
-          $abiKey = (Get-FileHash -InputStream $stream -Algorithm SHA256).Hash.Substring(0, 16).ToLower()
-          "abi_key=$abiKey" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-          Write-Host "Computed vcpkg/MSVC ABI key: $abiKey ($raw)"
-
-      - name: Restore vcpkg binary archives and downloads
-        id: vcpkg-cache
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            ${{ github.workspace }}/.vcpkg_archives
-            ${{ github.workspace }}/.vcpkg_downloads
-          key: vcpkg-msvc-v5-${{ hashFiles('vcpkg.json') }}-${{ steps.vcpkg-abi.outputs.abi_key }}
-          restore-keys: |
-            vcpkg-msvc-v5-${{ hashFiles('vcpkg.json') }}-
-            vcpkg-msvc-v5-
-            vcpkg-msvc-v4-
-
-      - name: Ensure vcpkg cache directories exist
-        shell: pwsh
-        run: |
-          $matchedKey = "${{ steps.vcpkg-cache.outputs.cache-matched-key }}"
-          $expectedSuffix = "-${{ steps.vcpkg-abi.outputs.abi_key }}"
-          if (-not [string]::IsNullOrEmpty($matchedKey) -and -not $matchedKey.EndsWith($expectedSuffix)) {
-            Write-Host "Fallback cache '$matchedKey' does not match current ABI suffix '$expectedSuffix'. Clearing stale .vcpkg_archives..."
-            Remove-Item -Recurse -Force -ErrorAction SilentlyContinue "${{ github.workspace }}/.vcpkg_archives"
-          }
-          New-Item -ItemType Directory -Force -Path "${{ github.workspace }}/.vcpkg_archives"
-          New-Item -ItemType Directory -Force -Path "${{ github.workspace }}/.vcpkg_downloads"
-
-      - name: Pre-fetch vcpkg tools
-        shell: pwsh
-        run: |
-          $cmakeZip = "${{ github.workspace }}/.vcpkg_downloads/cmake-4.4.4-windows-x86_64.zip"
-          $needsDownload = $true
-          if (Test-Path -Path $cmakeZip) {
-            $file = Get-Item -Path $cmakeZip
-            if ($file.Length -gt 10000000) {
-              $needsDownload = $false
-              Write-Host "cmake-4.4.4-windows-x86_64.zip already cached ($($file.Length) bytes)."
-            }
-          }
-
-          if ($needsDownload) {
-            Write-Host "Pre-fetching cmake-4.4.4-windows-x86_64.zip with retries..."
-            $url = "https://github.com/Kitware/CMake/releases/download/v4.4.4/cmake-4.4.4-windows-x86_64.zip"
-            $retries = 5
-            for ($i = 1; $i -le $retries; $i++) {
-              Write-Host "Download attempt $i of $retries..."
-              & curl.exe -sSL --retry 3 --retry-delay 5 -o $cmakeZip $url
-              if (Test-Path -Path $cmakeZip) {
-                $downloaded = Get-Item -Path $cmakeZip
-                if ($downloaded.Length -gt 10000000) {
-                  Write-Host "Successfully downloaded cmake 4.4.3 ($($downloaded.Length) bytes)"
-                  break
-                }
-              }
-              Write-Host "Attempt $i produced incomplete file, retrying in 10s..."
-              Start-Sleep -Seconds 10
-            }
-          }
-
-      - name: Configure CMake with MSVC & vcpkg
-        shell: pwsh
-        run: |
-          $maxAttempts = 3
-          $attempt = 1
-          while ($attempt -le $maxAttempts) {
-            Write-Host "Configuring CMake with vcpkg (attempt $attempt of $maxAttempts)..."
-            cmake --preset ci-windows-msvc -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" -DCMAKE_MAKE_PROGRAM="C:/Program Files/Microsoft Visual Studio/2022/Enterprise/Common7/IDE/CommonExtensions/Microsoft/CMake/Ninja/ninja.exe" -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache -DCMAKE_POLICY_CMP0141=NEW -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded
-            if ($LASTEXITCODE -eq 0) { break }
-            if ($attempt -eq $maxAttempts) { exit $LASTEXITCODE }
-            Write-Host "CMake configuration failed, retrying in 10s..."
-            Start-Sleep -Seconds 10
-            $attempt++
-          }
-
-      - name: Save vcpkg binary archives and downloads
-        uses: actions/cache/save@v4
-        if: steps.vcpkg-cache.outputs.cache-hit != 'true'
-        continue-on-error: true
-        with:
-          path: |
-            ${{ github.workspace }}/.vcpkg_archives
-            ${{ github.workspace }}/.vcpkg_downloads
-          key: vcpkg-msvc-v5-${{ hashFiles('vcpkg.json') }}-${{ steps.vcpkg-abi.outputs.abi_key }}
-
-      - name: Build All Targets
-        shell: pwsh
-        env:
-          SCCACHE_GHA_ENABLED: "true"
-          ACTIONS_CACHE_URL: ${{ env.ACTIONS_CACHE_URL }}
-          ACTIONS_RUNTIME_TOKEN: ${{ env.ACTIONS_RUNTIME_TOKEN }}
-          ACTIONS_CACHE_SERVICE_V2: "on"
-          ACTIONS_RESULTS_URL: ${{ env.ACTIONS_RESULTS_URL }}
-        run: |
-          cmake --build --preset ci-windows-msvc --parallel
-
-      - name: Show sccache Stats
-        shell: pwsh
-        run: |
-          sccache --show-stats
-
-      - name: Generate Development PKI Certificates
-        shell: bash
-        run: |
-          bash scripts/generate-dev-pki.sh --force
-
-      - name: Execute CTest Suite
-        shell: pwsh
-        run: |
-          ctest --preset ci-windows-msvc --output-on-failure --parallel 4
-
-  # ============================================================================
-  # Native Windows MinGW Build & Test Job (MSYS2 UCRT64 / GCC 15+)
-  # ============================================================================
-  windows-mingw-build-test:
-    name: Windows (MinGW-w64 UCRT64 / GCC 15+)
-    runs-on: windows-2022
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Configure Windows Defender Exclusions & Pacman Settings
-        shell: pwsh
-        run: |
-          Write-Host "Disabling Windows Defender Realtime Monitoring for CI build performance..."
           Set-MpPreference -DisableRealtimeMonitoring $true
           Add-MpPreference -ExclusionPath "${{ github.workspace }}", "C:\msys64", "D:\a", "$env:TEMP"
-          if (Test-Path "C:\msys64\etc\pacman.conf") {
-            Write-Host "Configuring DisableDownloadTimeout in pre-installed MSYS2..."
-            (Get-Content "C:\msys64\etc\pacman.conf") -replace '^#DisableDownloadTimeout', 'DisableDownloadTimeout' | Set-Content "C:\msys64\etc\pacman.conf"
-          }
 
       - name: Restore MSYS2 Pacman Cache
         uses: actions/cache@v4
         with:
           path: C:\msys64\var\cache\pacman\pkg
-          key: msys2-pacman-${{ runner.os }}-${{ hashFiles('.github/workflows/ci.yml') }}
+          key: msys2-ucrt64-client-${{ runner.os }}-${{ hashFiles('.github/workflows/ci.yml') }}
           restore-keys: |
-            msys2-pacman-${{ runner.os }}-
+            msys2-ucrt64-client-${{ runner.os }}-
 
       - name: Expose GitHub Actions Cache Credentials for sccache
         uses: actions/github-script@v7
@@ -389,10 +360,9 @@ jobs:
           update: false
           path-type: minimal
 
-      - name: Install UCRT64 Dependencies with Retries
+      - name: Install UCRT64 Client Dependencies (No gRPC/Protobuf/libpqxx)
         shell: msys2 {0}
         run: |
-          # Disable pacman low-speed timeout to prevent aborts on slow mirrors
           sed -i 's/^#DisableDownloadTimeout/DisableDownloadTimeout/' /etc/pacman.conf
           grep -q "DisableDownloadTimeout" /etc/pacman.conf || sed -i '/\[options\]/a DisableDownloadTimeout' /etc/pacman.conf
 
@@ -402,32 +372,29 @@ jobs:
             mingw-w64-ucrt-x86_64-ninja
             mingw-w64-ucrt-x86_64-lld
             mingw-w64-ucrt-x86_64-sccache
-            mingw-w64-ucrt-x86_64-protobuf
-            mingw-w64-ucrt-x86_64-grpc
             mingw-w64-ucrt-x86_64-gtest
             mingw-w64-ucrt-x86_64-openssl
             mingw-w64-ucrt-x86_64-nlohmann-json
-            mingw-w64-ucrt-x86_64-libpqxx
             mingw-w64-ucrt-x86_64-sqlcipher
+            mingw-w64-ucrt-x86_64-qt6-base
+            mingw-w64-ucrt-x86_64-qt6-declarative
+            mingw-w64-ucrt-x86_64-qt6-svg
           )
 
           installed=0
           for attempt in 1 2 3 4 5; do
-            echo "Attempt $attempt of 5: Installing UCRT64 packages..."
             if pacman -Sy --needed --noconfirm --disable-download-timeout "${PACKAGES[@]}"; then
               installed=1
               break
             fi
-            echo "Pacman download attempt $attempt failed, retrying in 10s..."
             sleep 10
           done
-
           if [ $installed -ne 1 ]; then
-            echo "FATAL: Failed to install UCRT64 packages after 5 attempts."
+            echo "FATAL: Failed to install UCRT64 client packages after 5 attempts."
             exit 1
           fi
 
-      - name: Initialize sccache Daemon (MinGW MINGW64)
+      - name: Initialize sccache Daemon
         shell: msys2 {0}
         env:
           SCCACHE_GHA_ENABLED: "true"
@@ -438,9 +405,8 @@ jobs:
           MSYS2_ENV_CONV_EXCL: "ACTIONS_CACHE_URL;ACTIONS_RESULTS_URL"
         run: |
           sccache --start-server
-          sccache --show-stats
 
-      - name: Configure CMake (MinGW MINGW64)
+      - name: Configure CMake (Windows MinGW Client-Only)
         shell: msys2 {0}
         env:
           SCCACHE_GHA_ENABLED: "true"
@@ -452,9 +418,9 @@ jobs:
           CMAKE_C_COMPILER_LAUNCHER: "sccache"
           CMAKE_CXX_COMPILER_LAUNCHER: "sccache"
         run: |
-          cmake --preset ci-windows-mingw -DCMAKE_NO_SYSTEM_FROM_IMPORTED=ON
+          cmake --preset ci-windows-mingw-client -DCMAKE_NO_SYSTEM_FROM_IMPORTED=ON
 
-      - name: Build All Targets (MinGW MINGW64)
+      - name: Build Desktop Client & Tests
         shell: msys2 {0}
         env:
           SCCACHE_GHA_ENABLED: "true"
@@ -464,19 +430,17 @@ jobs:
           ACTIONS_RESULTS_URL: ${{ env.ACTIONS_RESULTS_URL }}
           MSYS2_ENV_CONV_EXCL: "ACTIONS_CACHE_URL;ACTIONS_RESULTS_URL"
         run: |
-          cmake --build --preset ci-windows-mingw --parallel
+          cmake --build --preset ci-windows-mingw-client --parallel
 
       - name: Show sccache Stats
         shell: msys2 {0}
         run: |
           sccache --show-stats
 
-      - name: Generate Development PKI Certificates (MinGW MINGW64)
+      - name: Execute Client CTest Suite
         shell: msys2 {0}
+        env:
+          QT_QPA_PLATFORM: offscreen
         run: |
-          bash scripts/generate-dev-pki.sh --force
-
-      - name: Execute CTest Suite (MinGW MINGW64)
-        shell: msys2 {0}
-        run: |
-          ctest --preset ci-windows-mingw --output-on-failure --parallel 4
+          ctest --preset ci-windows-mingw-client --output-on-failure --exclude-regex "ClientPerformanceBenchmarkTest|EmergencyPanicWipeIntegrationTest|EmergencyWipePipelineTest" --parallel 4
+          ctest --preset ci-windows-mingw-client --output-on-failure -R "EmergencyPanicWipeIntegrationTest|EmergencyWipePipelineTest" --parallel 1

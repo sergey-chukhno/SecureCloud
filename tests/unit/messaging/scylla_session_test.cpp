@@ -30,9 +30,9 @@ TEST(ScyllaValueTest, PrimitiveAndComplexTypeFidelity) {
     EXPECT_EQ(int_val.as_int(), 42);
     EXPECT_EQ(int_val.as_int64(), 42);
 
-    ScyllaValue int64_val(1700000000123LL);
-    EXPECT_EQ(int64_val.as_int64(), 1700000000123LL);
-    EXPECT_EQ(int64_val.as_timestamp(), 1700000000123LL);
+    ScyllaValue int64_val(int64_t{1700000000123});
+    EXPECT_EQ(int64_val.as_int64(), int64_t{1700000000123});
+    EXPECT_EQ(int64_val.as_timestamp(), int64_t{1700000000123});
 
     ScyllaValue bool_val(true);
     EXPECT_TRUE(bool_val.as_bool());
