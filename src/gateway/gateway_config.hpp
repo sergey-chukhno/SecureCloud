@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace securecloud::gateway {
 
@@ -50,13 +51,30 @@ struct GatewayBulkheadConfig {
     uint32_t emergency_reserved_slots{10}; // Reserved perimeter capacity for health/ops probes
 };
 
-/// Typed configuration model for Gateway token-bucket rate limiting (ADR-009, ADR-010, GW-009-T02).
+/// Per-tier token-bucket parameters (GW-011).
+struct RateLimitTierConfig {
+    double refill_rate_per_sec{10.0};
+    uint32_t burst_capacity{20};
+};
+
+/// Typed configuration model for Gateway token-bucket rate limiting (ADR-009, ADR-010, GW-009-T02, GW-011).
 struct GatewayRateLimitingConfig {
     bool enabled{true};
+    bool tiered_enabled{true};
     double refill_rate_per_sec{50.0};
     uint32_t burst_capacity{100};
     size_t max_tracked_clients{10000};
     std::chrono::seconds client_ttl{300};
+
+    // Tiered per-endpoint-class token buckets (GW-011)
+    RateLimitTierConfig auth_sensitive{0.5, 10};
+    RateLimitTierConfig auth_standard{10.0, 25};
+    RateLimitTierConfig messaging{50.0, 100};
+    RateLimitTierConfig files{30.0, 60};
+    RateLimitTierConfig fallback_default{10.0, 20};
+
+    // Fail-closed CIDR allowlist for reverse proxies permitted to supply X-Forwarded-For (empty = never trust XFF)
+    std::vector<std::string> trusted_proxy_cidrs;
 };
 
 /// Typed configuration model for Gateway downstream circuit breaking (ADR-009, GW-009-T03).

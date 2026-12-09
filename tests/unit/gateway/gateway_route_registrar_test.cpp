@@ -1,6 +1,7 @@
 #include "grpc/auth_client_interface.hpp"
 #include "http/auth/authenticated_context.hpp"
 #include "http/auth/request_context.hpp"
+#include "http/middleware/rate_limiter_middleware.hpp"
 #include "http/proxy/auth_proxy_handler.hpp"
 #include "http/routing/gateway_route_registrar.hpp"
 #include "http/routing/router.hpp"
@@ -366,6 +367,20 @@ TEST_F(GatewayRouteRegistrarTest, SharedPtrConstructorOverload) {
     Router router;
     registrar_shared.register_all_routes(router);
     EXPECT_EQ(router.route_count(), 36);
+}
+
+TEST_F(GatewayRouteRegistrarTest, EveryRegisteredRouteHasExplicitNonDefaultRateLimitTier) {
+    Router router;
+    registrar_->register_all_routes(router);
+
+    const auto routes = router.registered_routes();
+    ASSERT_FALSE(routes.empty());
+    for (const auto& [method, path] : routes) {
+        const auto tier = RateLimiterMiddleware::classify_route(method, path);
+        EXPECT_NE(tier, RateLimitTier::Default)
+            << "Unclassified Gateway route: " << method << " " << path
+            << " must be explicitly assigned a RateLimitTier in RateLimiterMiddleware::classify_route()";
+    }
 }
 
 } // namespace

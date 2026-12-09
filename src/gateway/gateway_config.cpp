@@ -1,5 +1,6 @@
 #include "gateway_config.hpp"
 
+#include "http/middleware/trusted_proxy_ip_resolver.hpp"
 #include "securecloud/configuration/config_parser.hpp"
 
 #include <exception>
@@ -543,6 +544,93 @@ void load_rate_limiting_config(GatewayConfig& config, const common::configuratio
         config.rate_limiting.client_ttl = std::chrono::seconds(val);
     } else {
         config.rate_limiting.client_ttl = std::chrono::seconds(300);
+    }
+
+    // Tiered per-endpoint-class rate limiting toggle & overrides (GW-011)
+    auto tiered_str = source.get("SECURECLOUD_GATEWAY_RATE_LIMIT_TIERED_ENABLED");
+    if (tiered_str.has_value()) {
+        std::string val = tiered_str.value();
+        for (auto& c : val) {
+            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        }
+        if (val == "true" || val == "1" || val == "yes" || val == "on") {
+            config.rate_limiting.tiered_enabled = true;
+        } else if (val == "false" || val == "0" || val == "no" || val == "off") {
+            config.rate_limiting.tiered_enabled = false;
+        } else {
+            out_errors.add_error("SECURECLOUD_GATEWAY_RATE_LIMIT_TIERED_ENABLED",
+                                 "Invalid boolean value: " + tiered_str.value());
+        }
+    } else {
+        config.rate_limiting.tiered_enabled = true;
+    }
+
+    auto parse_tier = [&](const std::string& rate_key, const std::string& burst_key, RateLimitTierConfig& tier,
+                          double default_rate, uint32_t default_burst) {
+        auto r_str = source.get(rate_key);
+        if (r_str.has_value()) {
+            try {
+                size_t pos = 0;
+                double v = std::stod(r_str.value(), &pos);
+                if (pos != r_str.value().size() || std::isnan(v) || std::isinf(v) || v < 0.05 || v > 100000.0) {
+                    out_errors.add_error(rate_key, "Value out of bounds [0.05, 100000.0]: " + r_str.value());
+                } else {
+                    tier.refill_rate_per_sec = v;
+                }
+            } catch (...) {
+                out_errors.add_error(rate_key, "Invalid double value: " + r_str.value());
+            }
+        } else {
+            tier.refill_rate_per_sec = default_rate;
+        }
+
+        auto b_str = source.get(burst_key);
+        if (b_str.has_value()) {
+            parse_uint32(burst_key, b_str.value(), tier.burst_capacity, out_errors, 1, 100000);
+        } else {
+            tier.burst_capacity = default_burst;
+        }
+    };
+
+    parse_tier("SECURECLOUD_GATEWAY_RATE_LIMIT_AUTH_SENSITIVE_RATE",
+               "SECURECLOUD_GATEWAY_RATE_LIMIT_AUTH_SENSITIVE_BURST", config.rate_limiting.auth_sensitive, 0.5, 10);
+    parse_tier("SECURECLOUD_GATEWAY_RATE_LIMIT_AUTH_STANDARD_RATE",
+               "SECURECLOUD_GATEWAY_RATE_LIMIT_AUTH_STANDARD_BURST", config.rate_limiting.auth_standard, 10.0, 25);
+    parse_tier("SECURECLOUD_GATEWAY_RATE_LIMIT_MESSAGING_RATE", "SECURECLOUD_GATEWAY_RATE_LIMIT_MESSAGING_BURST",
+               config.rate_limiting.messaging, 50.0, 100);
+    parse_tier("SECURECLOUD_GATEWAY_RATE_LIMIT_FILES_RATE", "SECURECLOUD_GATEWAY_RATE_LIMIT_FILES_BURST",
+               config.rate_limiting.files, 30.0, 60);
+    parse_tier("SECURECLOUD_GATEWAY_RATE_LIMIT_DEFAULT_RATE", "SECURECLOUD_GATEWAY_RATE_LIMIT_DEFAULT_BURST",
+               config.rate_limiting.fallback_default, 10.0, 20);
+
+    // Trusted proxy CIDRs for fail-closed X-Forwarded-For extraction (GW-011)
+    config.rate_limiting.trusted_proxy_cidrs.clear();
+    auto cidrs_str = source.get("SECURECLOUD_GATEWAY_TRUSTED_PROXY_CIDRS");
+    if (cidrs_str.has_value() && !cidrs_str.value().empty()) {
+        const std::string& raw = cidrs_str.value();
+        size_t pos = 0;
+        while (pos <= raw.size()) {
+            const size_t comma = raw.find(',', pos);
+            std::string token = (comma == std::string::npos) ? raw.substr(pos) : raw.substr(pos, comma - pos);
+            while (!token.empty() && std::isspace(static_cast<unsigned char>(token.front())) != 0) {
+                token.erase(token.begin());
+            }
+            while (!token.empty() && std::isspace(static_cast<unsigned char>(token.back())) != 0) {
+                token.pop_back();
+            }
+            if (!token.empty()) {
+                if (!http::TrustedProxyIpResolver::parse_cidr(token).has_value()) {
+                    out_errors.add_error("SECURECLOUD_GATEWAY_TRUSTED_PROXY_CIDRS",
+                                         "Invalid CIDR or IP address: " + token);
+                } else {
+                    config.rate_limiting.trusted_proxy_cidrs.push_back(std::move(token));
+                }
+            }
+            if (comma == std::string::npos) {
+                break;
+            }
+            pos = comma + 1;
+        }
     }
 }
 

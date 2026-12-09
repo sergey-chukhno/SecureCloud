@@ -65,6 +65,19 @@ class Router {
 
     [[nodiscard]] size_t route_count() const noexcept { return routes_.size() + parameterized_routes_.size(); }
 
+    /// Returns all registered (method, raw_path) pairs (used for exhaustive route-policy verification).
+    [[nodiscard]] std::vector<std::pair<std::string, std::string>> registered_routes() const {
+        std::vector<std::pair<std::string, std::string>> out;
+        out.reserve(route_count());
+        for (const auto& [key, _] : routes_) {
+            out.push_back(key);
+        }
+        for (const auto& pr : parameterized_routes_) {
+            out.emplace_back(pr.method, pr.raw_path);
+        }
+        return out;
+    }
+
   private:
     struct ParameterizedRoute {
         std::string method;

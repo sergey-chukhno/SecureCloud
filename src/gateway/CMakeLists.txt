@@ -31,6 +31,7 @@ target_link_libraries(securecloud_gateway_audit PUBLIC
 
 add_library(securecloud_gateway_config STATIC
         gateway_config.cpp
+        http/middleware/trusted_proxy_ip_resolver.cpp
 )
 
 add_library(securecloud::gateway_config ALIAS securecloud_gateway_config)
