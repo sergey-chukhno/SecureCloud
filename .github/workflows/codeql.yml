@@ -22,17 +22,20 @@ jobs:
   analyze-cpp:
     name: CodeQL C++20 Static Analysis
     runs-on: ubuntu-24.04
+    container:
+      image: debian:trixie
     steps:
+      - name: Install Debian Trixie Backend Dependencies
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            build-essential g++ cmake ninja-build pkg-config git ca-certificates curl \
+            libgrpc++-dev libprotobuf-dev protobuf-compiler protobuf-compiler-grpc \
+            libpqxx-dev libpq-dev libssl-dev nlohmann-json3-dev
+
       - name: Checkout repository
         uses: actions/checkout@v4
-
-      - name: Install Linux Backend Dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            cmake ninja-build pkg-config \
-            libgrpc++-dev libprotobuf-dev protobuf-compiler protobuf-compiler-grpc \
-            libpqxx-dev libpq-dev libssl-dev nlohmann-json3-dev libgtest-dev libgmock-dev
 
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v3

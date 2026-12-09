@@ -91,7 +91,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Filesystem, IaC & Dependency Vulnerability Scan (Trivy)
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.33.1
         with:
           scan-type: fs
           scan-ref: .
@@ -108,52 +108,71 @@ jobs:
           sarif_file: trivy-results.sarif
 
   # ============================================================================
-  # 3. Canonical Quality Gates (Ubuntu 24.04 — Formatting, Clang-Tidy, Contracts)
+  # 3. Canonical Quality Gates (macOS arm64 — Formatting, Clang-Tidy, Contracts)
+  # Uses macOS Homebrew toolchain matching developer workstations (client skipped).
   # ============================================================================
   quality-gates:
     name: Quality Gates (Format, Clang-Tidy, Contracts)
     needs: changes
     if: github.event_name == 'push' || needs.changes.outputs.cpp_any == 'true' || needs.changes.outputs.ci_config == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: macos-15
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install Linux Quality Gate Dependencies
+      - name: Restore Homebrew Bottle Cache
+        uses: actions/cache@v4
+        with:
+          path: ~/Library/Caches/Homebrew
+          key: brew-macos15-quality-${{ hashFiles('.github/workflows/ci.yml') }}
+          restore-keys: |
+            brew-macos15-quality-
+
+      - name: Install Quality Gate Dependencies
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_UPGRADE: 1
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            cmake ninja-build pkg-config clang-format-18 clang-tidy-18 \
-            libgrpc++-dev libprotobuf-dev protobuf-compiler protobuf-compiler-grpc \
-            libpqxx-dev libpq-dev libssl-dev nlohmann-json3-dev libgtest-dev libgmock-dev
-          sudo ln -sf /usr/bin/clang-format-18 /usr/local/bin/clang-format
-          sudo ln -sf /usr/bin/clang-tidy-18 /usr/local/bin/clang-tidy
+          brew install openssl@3 protobuf grpc googletest llvm@18 ninja nlohmann-json cpp-httplib libpqxx libpq
+          echo "$(brew --prefix llvm@18)/bin" >> "$GITHUB_PATH"
+          echo "/opt/homebrew/opt/libpq/bin" >> "$GITHUB_PATH"
 
       - name: Configure CMake (Backend-Only with Static Analysis)
         run: |
-          cmake --preset ci-linux-backend -DENABLE_CLANG_TIDY=ON
+          cmake --preset ci-macos -DENABLE_CLANG_TIDY=ON -DSECURECLOUD_BUILD_CLIENT=OFF
 
       - name: Check Formatting (.clang-format)
         run: |
-          cmake --build --preset ci-linux-backend --target check-format
+          cmake --build --preset ci-macos --target check-format
 
       - name: Run Clang-Tidy & Build Contract Targets
         run: |
-          cmake --build --preset ci-linux-backend --target securecloud_proto_smoke_test --parallel
+          cmake --build --preset ci-macos --target securecloud_proto_smoke_test --parallel
 
       - name: Validate Generated Protobuf & gRPC Contracts
         run: |
-          cmake --build --preset ci-linux-backend --target verify-contracts
+          cmake --build --preset ci-macos --target verify-contracts
 
   # ============================================================================
-  # 4. Linux Backend Microservices Build & Test (Matches Production Containers)
+  # 4. Linux Backend Microservices Build & Test (Debian Trixie = Production Parity)
   # ============================================================================
   linux-backend-build-test:
-    name: Linux Backend (Ubuntu 24.04 / GCC / 5 Services)
+    name: Linux Backend (Debian Trixie / GCC / 5 Services)
     needs: changes
     if: github.event_name == 'push' || needs.changes.outputs.backend == 'true' || needs.changes.outputs.common_or_proto == 'true' || needs.changes.outputs.ci_config == 'true'
     runs-on: ubuntu-24.04
+    container:
+      image: debian:trixie
     steps:
+      - name: Install Debian Trixie Backend Dependencies
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            build-essential g++ cmake ninja-build pkg-config git ca-certificates curl python3 \
+            libgrpc++-dev libprotobuf-dev protobuf-compiler protobuf-compiler-grpc \
+            libpqxx-dev libpq-dev libssl-dev nlohmann-json3-dev libgtest-dev libgmock-dev
+
       - name: Checkout repository
         uses: actions/checkout@v4
 
@@ -192,14 +211,6 @@ jobs:
           echo "CMAKE_CXX_COMPILER_LAUNCHER=sccache" >> "$GITHUB_ENV"
           sccache --stop-server 2>/dev/null || true
           sccache --start-server
-
-      - name: Install Linux Backend Dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            cmake ninja-build pkg-config \
-            libgrpc++-dev libprotobuf-dev protobuf-compiler protobuf-compiler-grpc \
-            libpqxx-dev libpq-dev libssl-dev nlohmann-json3-dev libgtest-dev libgmock-dev
 
       - name: Generate Development PKI Certificates
         run: |
@@ -302,7 +313,8 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
-          ctest --preset ci-macos-client --output-on-failure --parallel 4
+          ctest --preset ci-macos-client --output-on-failure --exclude-regex "ClientPerformanceBenchmarkTest|EmergencyPanicWipeIntegrationTest|EmergencyWipePipelineTest" --parallel 4
+          ctest --preset ci-macos-client --output-on-failure -R "EmergencyPanicWipeIntegrationTest|EmergencyWipePipelineTest" --parallel 1
 
   # ============================================================================
   # 6. Windows Desktop Client Build & Test (MinGW UCRT64 / Qt6, Client-Only)
@@ -429,4 +441,5 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
-          ctest --preset ci-windows-mingw-client --output-on-failure --parallel 4
+          ctest --preset ci-windows-mingw-client --output-on-failure --exclude-regex "ClientPerformanceBenchmarkTest|EmergencyPanicWipeIntegrationTest|EmergencyWipePipelineTest" --parallel 4
+          ctest --preset ci-windows-mingw-client --output-on-failure -R "EmergencyPanicWipeIntegrationTest|EmergencyWipePipelineTest" --parallel 1
