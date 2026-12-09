@@ -413,6 +413,41 @@ TEST(GatewayConfigTest, RateLimitingConfigRejectsOutOfBounds) {
     }
 }
 
+TEST(GatewayConfigTest, TieredRateLimitAndTrustedProxyCidrsLoadedAndValidated) {
+    // Valid tiered overrides + IPv4/IPv6 trusted proxy CIDRs
+    {
+        common::configuration::InMemoryConfigurationSource source({
+            {"SECURECLOUD_GATEWAY_RATE_LIMIT_TIERED_ENABLED", "true"},
+            {"SECURECLOUD_GATEWAY_RATE_LIMIT_AUTH_SENSITIVE_RATE", "0.25"},
+            {"SECURECLOUD_GATEWAY_RATE_LIMIT_AUTH_SENSITIVE_BURST", "5"},
+            {"SECURECLOUD_GATEWAY_RATE_LIMIT_FILES_RATE", "40.0"},
+            {"SECURECLOUD_GATEWAY_RATE_LIMIT_FILES_BURST", "80"},
+            {"SECURECLOUD_GATEWAY_TRUSTED_PROXY_CIDRS", "10.0.0.0/8, 172.16.0.0/12, 2001:db8::/32"},
+        });
+        common::configuration::ValidationResult errors;
+        auto config = GatewayConfig::load(source, errors);
+        EXPECT_TRUE(errors.is_valid());
+        EXPECT_TRUE(config.rate_limiting.tiered_enabled);
+        EXPECT_DOUBLE_EQ(config.rate_limiting.auth_sensitive.refill_rate_per_sec, 0.25);
+        EXPECT_EQ(config.rate_limiting.auth_sensitive.burst_capacity, 5u);
+        EXPECT_DOUBLE_EQ(config.rate_limiting.files.refill_rate_per_sec, 40.0);
+        EXPECT_EQ(config.rate_limiting.files.burst_capacity, 80u);
+        ASSERT_EQ(config.rate_limiting.trusted_proxy_cidrs.size(), 3u);
+        EXPECT_EQ(config.rate_limiting.trusted_proxy_cidrs[0], "10.0.0.0/8");
+        EXPECT_EQ(config.rate_limiting.trusted_proxy_cidrs[2], "2001:db8::/32");
+    }
+
+    // Invalid CIDR fails validation fast
+    {
+        common::configuration::InMemoryConfigurationSource source({
+            {"SECURECLOUD_GATEWAY_TRUSTED_PROXY_CIDRS", "10.0.0.0/8, 999.999.999.999/32"},
+        });
+        common::configuration::ValidationResult errors;
+        auto config = GatewayConfig::load(source, errors);
+        EXPECT_FALSE(errors.is_valid());
+    }
+}
+
 TEST(GatewayConfigTest, TokenVerificationConfigDefaultsToRemoteRpc) {
     common::configuration::InMemoryConfigurationSource source(std::unordered_map<std::string, std::string>{});
     common::configuration::ValidationResult errors;

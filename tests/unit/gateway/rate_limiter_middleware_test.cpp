@@ -307,5 +307,227 @@ TEST_F(RateLimiterMiddlewareTest, MultiThreadedConcurrencyStressTest) {
     EXPECT_LE(limiter.tracked_client_count(), 1000u);
 }
 
+// ============================================================================
+// GW-011: Tiered Per-Endpoint Rate Limiting & Trusted Proxy X-Forwarded-For
+// ============================================================================
+
+class RecordingAuditProducer final : public audit::IGatewayAuditProducer {
+  public:
+    audit::AdmissionResult record_observation(const audit::GatewayAuditObservation& observation) override {
+        observations.push_back(observation);
+        return audit::AdmissionResult::AcceptedNonDurable;
+    }
+
+    void flush() override {}
+    [[nodiscard]] bool is_degraded() const noexcept override { return false; }
+    [[nodiscard]] uint64_t enqueued_count() const noexcept override { return observations.size(); }
+    [[nodiscard]] uint64_t dropped_count() const noexcept override { return 0; }
+
+    std::vector<audit::GatewayAuditObservation> observations;
+};
+
+TEST_F(RateLimiterMiddlewareTest, TieredRouteClassificationCoversAllEndpointClasses) {
+    EXPECT_EQ(RateLimiterMiddleware::classify_route("GET", "/health/live"), RateLimitTier::HealthExempt);
+    EXPECT_EQ(RateLimiterMiddleware::classify_route("GET", "/health/ready"), RateLimitTier::HealthExempt);
+    EXPECT_EQ(RateLimiterMiddleware::classify_route("POST", "/api/v1/auth/login"), RateLimitTier::AuthSensitive);
+    EXPECT_EQ(RateLimiterMiddleware::classify_route("POST", "/api/v1/auth/mfa/verify"), RateLimitTier::AuthSensitive);
+    EXPECT_EQ(RateLimiterMiddleware::classify_route("POST", "/api/v1/auth/future-passkey-verify"),
+              RateLimitTier::AuthSensitive); // Fail-closed prefix rule for new POST /api/v1/auth/* routes
+    EXPECT_EQ(RateLimiterMiddleware::classify_route("POST", "/api/v1/devices/pair"), RateLimitTier::AuthSensitive);
+    EXPECT_EQ(RateLimiterMiddleware::classify_route("POST", "/api/v1/auth/refresh"), RateLimitTier::AuthStandard);
+    EXPECT_EQ(RateLimiterMiddleware::classify_route("GET", "/api/v1/users/me"), RateLimitTier::AuthStandard);
+    EXPECT_EQ(RateLimiterMiddleware::classify_route("PUT", "/api/v1/users/me"), RateLimitTier::AuthStandard);
+    EXPECT_EQ(RateLimiterMiddleware::classify_route("GET", "/api/v1/users/directory?q=alice"),
+              RateLimitTier::AuthStandard);
+    EXPECT_EQ(RateLimiterMiddleware::classify_route("POST", "/api/v1/messages"), RateLimitTier::Messaging);
+    EXPECT_EQ(RateLimiterMiddleware::classify_route("GET", "/api/v1/conversations"), RateLimitTier::Messaging);
+    EXPECT_EQ(RateLimiterMiddleware::classify_route("POST", "/api/v1/files/upload/chunk"), RateLimitTier::Files);
+    EXPECT_EQ(RateLimiterMiddleware::classify_route("GET", "/api/v1/unknown/unclassified"), RateLimitTier::Default);
+}
+
+TEST_F(RateLimiterMiddlewareTest, TierIsolationExhaustingAuthSensitiveDoesNotThrottleMessagingOrFiles) {
+    GatewayRateLimitingConfig cfg;
+    cfg.enabled = true;
+    cfg.tiered_enabled = true;
+    cfg.auth_sensitive = RateLimitTierConfig{0.5, 2};
+    cfg.messaging = RateLimitTierConfig{50.0, 5};
+    cfg.files = RateLimitTierConfig{30.0, 4};
+
+    RateLimiterMiddleware limiter(cfg, nullptr, clock_fn_);
+    auto next = [](const httplib::Request&, httplib::Response& res) { res.status = 200; };
+
+    httplib::Request login_req;
+    login_req.method = "POST";
+    login_req.path = "/api/v1/auth/login";
+    login_req.remote_addr = "203.0.113.10";
+
+    for (int i = 0; i < 2; ++i) {
+        httplib::Response res;
+        limiter.process(login_req, res, next);
+        EXPECT_EQ(res.status, 200);
+        EXPECT_EQ(res.get_header_value("X-RateLimit-Policy"), "auth_sensitive");
+    }
+
+    // 3rd login attempt hits 429
+    {
+        httplib::Response res;
+        limiter.process(login_req, res, next);
+        EXPECT_EQ(res.status, 429);
+        EXPECT_EQ(res.get_header_value("X-RateLimit-Policy"), "auth_sensitive");
+        EXPECT_EQ(res.get_header_value("X-RateLimit-Limit"), "2");
+    }
+
+    // Same IP calling messaging and files endpoints MUST remain unaffected
+    {
+        httplib::Request msg_req;
+        msg_req.method = "POST";
+        msg_req.path = "/api/v1/messages";
+        msg_req.remote_addr = "203.0.113.10";
+        httplib::Response res;
+        limiter.process(msg_req, res, next);
+        EXPECT_EQ(res.status, 200);
+        EXPECT_EQ(res.get_header_value("X-RateLimit-Policy"), "messaging");
+        EXPECT_EQ(res.get_header_value("X-RateLimit-Limit"), "5");
+    }
+    {
+        httplib::Request file_req;
+        file_req.method = "POST";
+        file_req.path = "/api/v1/files/upload/chunk";
+        file_req.remote_addr = "203.0.113.10";
+        httplib::Response res;
+        limiter.process(file_req, res, next);
+        EXPECT_EQ(res.status, 200);
+        EXPECT_EQ(res.get_header_value("X-RateLimit-Policy"), "files");
+        EXPECT_EQ(res.get_header_value("X-RateLimit-Limit"), "4");
+    }
+}
+
+TEST_F(RateLimiterMiddlewareTest, HealthProbeExemptOnlyForDirectInternalLoopbackAndThrottledForExternalCallers) {
+    GatewayRateLimitingConfig cfg;
+    cfg.enabled = true;
+    cfg.tiered_enabled = true;
+    cfg.fallback_default = RateLimitTierConfig{1.0, 2};
+    cfg.trusted_proxy_cidrs = {"10.0.0.0/8"};
+
+    RateLimiterMiddleware limiter(cfg, nullptr, clock_fn_);
+    auto next = [](const httplib::Request&, httplib::Response& res) { res.status = 200; };
+
+    // 1. Direct loopback probe (kubelet / Docker HEALTHCHECK) is exempt
+    httplib::Request local_health;
+    local_health.method = "GET";
+    local_health.path = "/health/ready";
+    local_health.remote_addr = "127.0.0.1";
+    for (int i = 0; i < 10; ++i) {
+        httplib::Response res;
+        limiter.process(local_health, res, next);
+        EXPECT_EQ(res.status, 200);
+        EXPECT_EQ(res.get_header_value("X-RateLimit-Policy"), "health_exempt");
+    }
+    EXPECT_EQ(limiter.tracked_client_count(), 0u);
+
+    // 2. External caller hitting /health/ready directly is NOT exempt (throttled under fallback_default)
+    httplib::Request ext_health;
+    ext_health.method = "GET";
+    ext_health.path = "/health/ready";
+    ext_health.remote_addr = "198.51.100.77";
+    for (int i = 0; i < 2; ++i) {
+        httplib::Response res;
+        limiter.process(ext_health, res, next);
+        EXPECT_EQ(res.status, 200);
+        EXPECT_EQ(res.get_header_value("X-RateLimit-Policy"), "default");
+    }
+    {
+        httplib::Response res;
+        limiter.process(ext_health, res, next);
+        EXPECT_EQ(res.status, 429);
+        EXPECT_EQ(res.get_header_value("X-RateLimit-Policy"), "default");
+    }
+
+    // 3. External caller forwarded via trusted proxy X-Forwarded-For is also NOT exempt
+    httplib::Request proxied_ext_health;
+    proxied_ext_health.method = "GET";
+    proxied_ext_health.path = "/health/live";
+    proxied_ext_health.remote_addr = "10.0.0.5";
+    proxied_ext_health.headers.emplace("X-Forwarded-For", "198.51.100.88");
+    for (int i = 0; i < 2; ++i) {
+        httplib::Response res;
+        limiter.process(proxied_ext_health, res, next);
+        EXPECT_EQ(res.status, 200);
+    }
+    {
+        httplib::Response res;
+        limiter.process(proxied_ext_health, res, next);
+        EXPECT_EQ(res.status, 429);
+    }
+}
+
+TEST_F(RateLimiterMiddlewareTest, TrustedProxyCidrRightToLeftXffExtractionAndSpoofRejection) {
+    // 1. Default fail-closed resolver (empty trusted CIDRs) NEVER trusts X-Forwarded-For
+    {
+        TrustedProxyIpResolver fail_closed({});
+        EXPECT_EQ(fail_closed.resolve_client_ip("10.0.0.5", "203.0.113.99"), "10.0.0.5");
+        EXPECT_EQ(fail_closed.resolve_client_ip("198.51.100.1", "1.2.3.4"), "198.51.100.1");
+    }
+
+    // 2. Configured IPv4 + IPv6 trusted proxy CIDRs
+    TrustedProxyIpResolver resolver({"10.0.0.0/8", "172.16.0.0/12", "2001:db8:abcd::/48"});
+
+    // Untrusted direct peer attempting to spoof X-Forwarded-For -> ignored!
+    EXPECT_EQ(resolver.resolve_client_ip("203.0.113.50", "1.1.1.1"), "203.0.113.50");
+
+    // Trusted proxy single hop -> returns real client IP
+    EXPECT_EQ(resolver.resolve_client_ip("10.0.0.5", "203.0.113.42"), "203.0.113.42");
+
+    // Multi-hop with attacker-injected spoofed left-side IP: "fake-ip, real-client, inner-proxy"
+    // Right-to-left walk skips inner-proxy (172.16.1.10) and stops at real-client (203.0.113.42)!
+    EXPECT_EQ(resolver.resolve_client_ip("10.0.0.5", "9.9.9.9, 203.0.113.42, 172.16.1.10"), "203.0.113.42");
+
+    // IPv4-mapped IPv6 remote_addr matches IPv4 CIDR 10.0.0.0/8
+    EXPECT_EQ(resolver.resolve_client_ip("::ffff:10.0.0.5", "203.0.113.7"), "203.0.113.7");
+
+    // IPv6 trusted proxy CIDR
+    EXPECT_EQ(resolver.resolve_client_ip("2001:db8:abcd::1", "2001:db8:9999::5"), "2001:db8:9999::5");
+
+    // Malformed hop fails closed
+    EXPECT_EQ(resolver.resolve_client_ip("10.0.0.5", "not-an-ip"), "10.0.0.5");
+}
+
+TEST_F(RateLimiterMiddlewareTest, AuditObservationCapturesResolvedRealClientIpAndTierMetadataOn429) {
+    GatewayRateLimitingConfig cfg;
+    cfg.enabled = true;
+    cfg.tiered_enabled = true;
+    cfg.auth_sensitive = RateLimitTierConfig{0.5, 1};
+    cfg.trusted_proxy_cidrs = {"10.0.0.0/8"};
+
+    auto audit_rec = std::make_shared<RecordingAuditProducer>();
+    RateLimiterMiddleware limiter(cfg, audit_rec, clock_fn_);
+    auto next = [](const httplib::Request&, httplib::Response& res) { res.status = 200; };
+
+    httplib::Request req;
+    req.method = "POST";
+    req.path = "/api/v1/auth/login";
+    req.remote_addr = "10.0.0.5";
+    req.headers.emplace("X-Forwarded-For", "1.2.3.4, 203.0.113.77");
+    req.headers.emplace("X-Request-ID", "req-gw011");
+
+    {
+        httplib::Response res;
+        limiter.process(req, res, next);
+        EXPECT_EQ(res.status, 200);
+    }
+    {
+        httplib::Response res;
+        limiter.process(req, res, next);
+        EXPECT_EQ(res.status, 429);
+    }
+
+    ASSERT_EQ(audit_rec->observations.size(), 1u);
+    const auto& obs = audit_rec->observations[0];
+    EXPECT_EQ(obs.type, audit::GatewayAuditEventType::RateLimitExceeded);
+    EXPECT_EQ(obs.client_ip, "203.0.113.77"); // Real client IP, not 10.0.0.5 and not spoofed 1.2.3.4
+    EXPECT_EQ(obs.metadata.at("tier"), "auth_sensitive");
+    EXPECT_EQ(obs.metadata.at("limit"), "1");
+}
+
 } // namespace
 } // namespace securecloud::gateway::http
