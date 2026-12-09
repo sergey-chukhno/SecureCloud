@@ -561,7 +561,7 @@ TEST_F(NewDeviceSyncBoundaryTest, ScyllaDeliveryStateRepositoryFetchesDeviceReco
         {"device_id", "delivery_bucket", "accepted_at", "message_id", "conversation_id", "message_sequence",
          "message_priority", "delivery_state", "attempt_count", "next_retry_at", "ciphertext_blob",
          "ephemeral_public_key", "iv", "auth_tag", "algorithm", "protocol_version", "one_time_prekey_id"},
-        {db::ScyllaValue(alice_dev_2_.str()), db::ScyllaValue("2026-10"), db::ScyllaValue(1700000000000LL),
+        {db::ScyllaValue(alice_dev_2_.str()), db::ScyllaValue("2026-10"), db::ScyllaValue(int64_t{1700000000000}),
          db::ScyllaValue(msg_id.to_string()), db::ScyllaValue(conv_id_.to_string()),
          db::ScyllaValue(static_cast<int64_t>(42)), db::ScyllaValue("NORMAL"), db::ScyllaValue("QUEUED"),
          db::ScyllaValue(0), db::ScyllaValue(), db::ScyllaValue(ct_vec), db::ScyllaValue(epk_vec),
