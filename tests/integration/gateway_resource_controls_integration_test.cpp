@@ -255,6 +255,7 @@ class GatewayResourceControlsIntegrationTest : public ::testing::Test {
         config_.rate_limiting.enabled = true;
         config_.rate_limiting.burst_capacity = 3;
         config_.rate_limiting.refill_rate_per_sec = 1.0;
+        config_.rate_limiting.auth_sensitive = RateLimitTierConfig{1.0, 3};
         config_.rate_limiting.max_tracked_clients = 100;
         config_.rate_limiting.client_ttl = std::chrono::seconds(60);
 
