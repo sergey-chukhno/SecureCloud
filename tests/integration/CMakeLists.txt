@@ -1344,6 +1344,87 @@ endif()
 
 gtest_discover_tests(securecloud_messaging_audit_outbox_integration_test ${SECURECLOUD_TEST_PROPERTIES})
 
+# Platform Audit E2E Multi-Producer Integration Suite (AUDIT-016-T03)
+add_executable(securecloud_platform_audit_e2e_integration_test
+        platform_audit_e2e_integration_test.cpp
+)
+target_link_libraries(securecloud_platform_audit_e2e_integration_test PRIVATE
+        securecloud::audit_service
+        securecloud::audit_query
+        securecloud::audit_repository
+        securecloud::audit_domain
+        securecloud::common
+        securecloud_proto
+        gRPC::grpc++
+        securecloud::compiler_flags
+        GTest::gtest_main
+)
+target_compile_definitions(securecloud_platform_audit_e2e_integration_test PRIVATE
+        SECURECLOUD_DEV_PKI_DIR="${CMAKE_SOURCE_DIR}/deploy/dev-pki"
+)
+gtest_discover_tests(securecloud_platform_audit_e2e_integration_test ${SECURECLOUD_TEST_PROPERTIES})
+
+# Platform Audit Resilience, Outage Survival & Chaos Recovery Suite (AUDIT-016-T04)
+add_executable(securecloud_platform_audit_resilience_test
+        platform_audit_resilience_test.cpp
+)
+target_link_libraries(securecloud_platform_audit_resilience_test PRIVATE
+        securecloud::audit_service
+        securecloud::audit_query
+        securecloud::audit_repository
+        securecloud::audit_domain
+        securecloud::gateway_audit
+        securecloud::common
+        securecloud_proto
+        gRPC::grpc++
+        securecloud::compiler_flags
+        GTest::gtest_main
+)
+target_compile_definitions(securecloud_platform_audit_resilience_test PRIVATE
+        SECURECLOUD_DEV_PKI_DIR="${CMAKE_SOURCE_DIR}/deploy/dev-pki"
+)
+gtest_discover_tests(securecloud_platform_audit_resilience_test ${SECURECLOUD_TEST_PROPERTIES})
+
+# Platform Audit Security, Anti-Impersonation & Zero-Plaintext Suite (AUDIT-016-T05)
+add_executable(securecloud_platform_audit_security_test
+        platform_audit_security_test.cpp
+)
+target_link_libraries(securecloud_platform_audit_security_test PRIVATE
+        securecloud::audit_service
+        securecloud::audit_query
+        securecloud::audit_repository
+        securecloud::audit_domain
+        securecloud::common
+        securecloud_proto
+        gRPC::grpc++
+        securecloud::compiler_flags
+        GTest::gtest_main
+)
+target_compile_definitions(securecloud_platform_audit_security_test PRIVATE
+        SECURECLOUD_DEV_PKI_DIR="${CMAKE_SOURCE_DIR}/deploy/dev-pki"
+)
+gtest_discover_tests(securecloud_platform_audit_security_test ${SECURECLOUD_TEST_PROPERTIES})
+
+# Platform Audit Capacity, Bulkhead Isolation & Retention Benchmark (AUDIT-016-T06)
+add_executable(securecloud_platform_audit_capacity_benchmark
+        platform_audit_capacity_benchmark.cpp
+)
+target_link_libraries(securecloud_platform_audit_capacity_benchmark PRIVATE
+        securecloud::audit_service
+        securecloud::audit_query
+        securecloud::audit_repository
+        securecloud::audit_domain
+        securecloud::common
+        securecloud_proto
+        gRPC::grpc++
+        securecloud::compiler_flags
+        GTest::gtest_main
+)
+target_compile_definitions(securecloud_platform_audit_capacity_benchmark PRIVATE
+        SECURECLOUD_DEV_PKI_DIR="${CMAKE_SOURCE_DIR}/deploy/dev-pki"
+)
+gtest_discover_tests(securecloud_platform_audit_capacity_benchmark ${SECURECLOUD_TEST_PROPERTIES})
+
 # Client <-> Gateway <-> Full Backend Stack Live Docker Compose E2E Suite (CLIENT-015-T06)
 if(SECURECLOUD_BUILD_CLIENT AND TARGET Qt6::Core AND TARGET Qt6::Network AND TARGET securecloud_client_app)
     add_executable(securecloud_client_gateway_backend_integration_test

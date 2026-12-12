@@ -70,3 +70,23 @@ To eliminate the fail-open risk of future endpoints silently landing in a permis
   - `.github/workflows/codeql.yml`: GitHub **CodeQL** C++20 SAST (`security-extended,security-and-quality`).
   - `.github/workflows/security-nightly.yml`: **Syft** CycloneDX SBOM artifact + live Docker Compose TLS 1.3 E2E security suite.
 - **Roadmap Alignment:** Added `INFRA-007` (DevSecOps CI/CD), `GW-012 / MSG-014` (Persistent TLS 1.3 WebSockets + cursor-sync fallback), and `INFRA-008` (Multi-Gateway NATS Pub/Sub Fan-Out + Bounded Outbox/WAL DLQs) to `docs/final-reports/post-mvp-roadmap-and-backlog.md`.
+
+---
+
+## Card 3 (`POST-002` / `AUDIT-016-T03`–`T07`) — Full M6 Audit Compliance, Chaos Recovery, Runbooks & Nightly DAST Fix
+
+### 1. Problem Statement & Rationale
+While M6 core services (`AUDIT-001` through `AUDIT-015`) were complete in MVP, full platform-wide release compliance required:
+1. Deterministic multi-producer mTLS end-to-end integration verification (`gateway`, `auth`, `messaging`, `files`) covering correlation, keyset pagination, outage recovery, anti-impersonation, bulkhead isolation, and 36-month TTL enforcement without `GTEST_SKIP()` in CI.
+2. Canonical M6 architecture documentation and operator runbooks for outbox quarantine triage, orphaned Gateway WAL spool drain, and ClickHouse partition/TTL/duplicate inspection.
+3. Fixing the Nightly Security, SBOM & DAST workflow (`security-nightly.yml`), which previously failed on bare `ubuntu-24.04` runners by attempting a host C++ gRPC build and ran at `17:00 UTC` (`18:00 CET`) instead of off-peak night hours.
+
+### 2. Implementation & Verification Summary
+- **Shared Multi-Producer mTLS Test Harness (`tests/integration/platform_audit_test_harness.hpp`):** Spins up real mTLS gRPC (`AuditServiceImpl` + `AuditQueryServiceImpl` + `AuditIngestionPipeline` + `BoundedDeduplicationCache` + `InternalSecurityEventRecorder` + `AuditQueryApplicationService`) on an ephemeral loopback port backed by a thread-safe `InMemoryAuditEventRepository` with fault/latency injection.
+- **4 Platform Compliance Integration Suites (`15/15 PASS`, 0 skips):**
+  - `AUDIT-016-T03` (`platform_audit_e2e_integration_test.cpp`): 4-producer correlated timeline, `occurred_at <= received_at`, `GetAuditEventById`, `DESC`/`ASC` keyset pagination (`25` events, `page_size=7`, 0 gaps, 0 duplicates).
+  - `AUDIT-016-T04` (`platform_audit_resilience_test.cpp`): Gateway `FileSpoolPendingStore` WAL outage survival & drain (`12/12`), graceful drain (`UNAVAILABLE`), ClickHouse ambiguous timeout `IN_FLIGHT -> UNSEEN` dedup rollback + retry commit, idempotent retry (`OK`, 1 row) & mutated payload (`ALREADY_EXISTS`).
+  - `AUDIT-016-T05` (`platform_audit_security_test.cpp`): All **17/17 Security Invariants** (`audit-design.md` §7.24), including unauthenticated rejection, 4x cross-service impersonation matrix (`PERMISSION_DENIED` + `audit.security.auth.producer_identity_mismatch`), `AuditQueryAuthorizer` self-scope & Gateway `ForbiddenOperatorContractNotEnabled`, SQLi + cross-filter `page_token` tamper rejection, and `SensitiveDataGuard` zero-reflection + whole-stack zero-plaintext sweep.
+  - `AUDIT-016-T06` (`platform_audit_capacity_benchmark.cpp`): 4-producer concurrent throughput (`151.4 events/s`, `batch_p50=263.8 ms`, `batch_p95=265.0 ms`, `batch_p99=265.0 ms`), bounded queue saturation (`RESOURCE_EXHAUSTED`), query bulkhead saturation (5th concurrent query `RESOURCE_EXHAUSTED` with zero ingestion starvation), OpenMetrics zero-high-cardinality check, and ClickHouse 36-month TTL DDL verification.
+- **Canonical M6 Docs & Runbooks (`AUDIT-016-T07`):** Authored `docs/architecture/audit-architecture-and-functioning.md`, `docs/architecture/audit-implementation-assessment.md`, and `docs/final-reports/walkthrough-audit-016.md`.
+- **Nightly Security, SBOM & DAST Suite Fix:** Rescheduled `.github/workflows/security-nightly.yml` to `17 1 * * *` (`01:17 UTC` / `02:17 CET`) and replaced the host C++ build script with zero-dependency Python live Compose DAST (`scripts/run-nightly-security-dast.py`) verifying TLS 1.3, `GW-011` `429` enforcement, `AUTH-011` endpoints, and ClickHouse zero-plaintext checks.
