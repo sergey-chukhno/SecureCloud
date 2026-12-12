@@ -64,6 +64,22 @@ void UiTheme::toggleTheme() {
     }
 }
 
+void UiTheme::toggleHighContrast() {
+    setHighContrastEnabled(!high_contrast_enabled_);
+}
+
+void UiTheme::zoomInFont() {
+    setFontScale(std::round((font_scale_ + 0.10) * 100.0) / 100.0);
+}
+
+void UiTheme::zoomOutFont() {
+    setFontScale(std::round((font_scale_ - 0.10) * 100.0) / 100.0);
+}
+
+void UiTheme::resetFontScale() {
+    setFontScale(1.0);
+}
+
 void UiTheme::setFontScale(double scale) {
     const double sanitized = std::isnan(scale) ? 1.0 : scale;
     const double clamped = std::clamp(sanitized, 0.85, 1.40);

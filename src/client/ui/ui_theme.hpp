@@ -114,6 +114,10 @@ class UiTheme : public QObject {
 
     // Q_INVOKABLE Actions
     Q_INVOKABLE void toggleTheme();
+    Q_INVOKABLE void toggleHighContrast();
+    Q_INVOKABLE void zoomInFont();
+    Q_INVOKABLE void zoomOutFont();
+    Q_INVOKABLE void resetFontScale();
 
     // Color Accessors
     [[nodiscard]] QString backgroundPrimary() const;

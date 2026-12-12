@@ -225,6 +225,7 @@ ApplicationWindow {
     NavigationShell {
         anchors.fill: parent
         onEmergencyWipeRequested: rootWindow.openEmergencyDialog()
+        onShortcutsHelpRequested: shortcutsCheatSheetDialog.isOpen = true
     }
 
     footer: ToolBar {
@@ -284,6 +285,32 @@ ApplicationWindow {
             }
 
             Item { Layout.fillWidth: true }
+
+            SCBadge {
+                objectName: "highContrastFooterBadge"
+                visible: Theme.highContrastEnabled
+                text: qsTr("High Contrast AAA")
+                type: "Info"
+                hasDot: false
+            }
+
+            Label {
+                objectName: "fontScaleFooterLabel"
+                visible: Math.abs(Theme.fontScale - 1.0) > 0.01
+                text: qsTr("Zoom: %1%").arg(Math.round(Theme.fontScale * 100))
+                color: Theme.textSecondary
+                font.pixelSize: Theme.fontCaption
+                font.family: Theme.fontFamilyMonospace
+                Layout.alignment: Qt.AlignVCenter
+            }
+
+            SCIconButton {
+                objectName: "shortcutsHelpButton"
+                iconText: "?"
+                size: 24
+                tooltipText: qsTr("Keyboard Shortcuts & Accessibility (F1 / Ctrl+/)")
+                onClicked: shortcutsCheatSheetDialog.isOpen = true
+            }
 
             SCBadge {
                 text: appViewModel.securityStatusText
@@ -455,6 +482,69 @@ ApplicationWindow {
                 )
             } else {
                 appViewModel.triggerInstantPanicWipe(0)
+            }
+        }
+    }
+
+    // Accessible Keyboard Shortcuts & Accessibility Cheat-Sheet Modal (F1 / Ctrl+/)
+    SCDialog {
+        id: shortcutsCheatSheetDialog
+        objectName: "shortcutsCheatSheetDialog"
+        title: qsTr("Keyboard Shortcuts & Accessibility")
+        message: qsTr("Navigate SecureCloud completely by keyboard. Press Esc at any time to close dialogs.")
+        cancelText: qsTr("Close")
+        showConfirmButton: false
+        isDanger: false
+
+        customContent: Component {
+            ColumnLayout {
+                width: parent ? parent.width : 0
+                spacing: Theme.space8
+
+                Repeater {
+                    model: [
+                        { keys: "Ctrl+1 / 2 / 3", desc: qsTr("Switch to Messages, Contacts, or Files") },
+                        { keys: "Ctrl+4 / Ctrl+,", desc: qsTr("Open Workstation Settings & Profile") },
+                        { keys: "Ctrl+K", desc: qsTr("Focus Conversation / Contact / File Search") },
+                        { keys: "Ctrl+Shift+D", desc: qsTr("Open Crypto Self-Test & Diagnostics") },
+                        { keys: "Ctrl+Shift+H", desc: qsTr("Toggle WCAG AAA High-Contrast Mode") },
+                        { keys: "Ctrl+= / - / 0", desc: qsTr("Zoom Text Size In / Out / Reset (85%–140%)") },
+                        { keys: "Alt+Left", desc: qsTr("Navigate Back") },
+                        { keys: "Ctrl+Shift+E", desc: qsTr("Open Emergency Panic Wipe Dialog") },
+                        { keys: "F1 / Ctrl+/", desc: qsTr("Show This Shortcuts Guide") }
+                    ]
+                    delegate: RowLayout {
+                        Layout.fillWidth: true
+                        spacing: Theme.space12
+
+                        Rectangle {
+                            Layout.preferredWidth: 132
+                            Layout.preferredHeight: 24
+                            radius: Theme.radiusSmall
+                            color: Theme.backgroundSecondary
+                            border.color: Theme.borderSubtle
+                            border.width: 1
+
+                            Label {
+                                anchors.centerIn: parent
+                                text: modelData.keys
+                                font.family: Theme.fontFamilyMonospace
+                                font.pixelSize: Theme.fontCaption
+                                font.bold: true
+                                color: Theme.textPrimary
+                            }
+                        }
+
+                        Label {
+                            Layout.fillWidth: true
+                            text: modelData.desc
+                            font.family: Theme.fontFamilyPrimary
+                            font.pixelSize: Theme.fontCaption
+                            color: Theme.textSecondary
+                            wrapMode: Text.WordWrap
+                        }
+                    }
+                }
             }
         }
     }

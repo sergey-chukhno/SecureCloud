@@ -12,7 +12,12 @@ Item {
     property bool isDanger: false
     property bool isOpen: false
     property bool closeOnConfirm: true
+    property bool showConfirmButton: true
     property Component customContent: null
+
+    Accessible.role: Accessible.Dialog
+    Accessible.name: dialogRoot.title
+    Accessible.description: dialogRoot.message
 
     signal confirmed()
     signal cancelled()
@@ -61,7 +66,7 @@ Item {
     // Centered Dialog Window
     Rectangle {
         id: dialogBox
-        width: 440
+        width: Math.min(480, Math.max(320, dialogRoot.width - 48))
         implicitHeight: dialogLayout.implicitHeight + (Theme.space24 * 2)
         anchors.centerIn: parent
         radius: Theme.radiusLarge
@@ -140,6 +145,7 @@ Item {
                 }
 
                 SCButton {
+                    visible: dialogRoot.showConfirmButton
                     text: dialogRoot.confirmText
                     variant: dialogRoot.isDanger ? "Danger" : "Primary"
                     onClicked: {
