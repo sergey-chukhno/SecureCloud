@@ -2,7 +2,7 @@ name: Nightly Security, SBOM & DAST Suite
 
 on:
   schedule:
-    - cron: '0 2 * * *' # Daily 02:00 UTC
+    - cron: '17 1 * * *' # Daily 01:17 UTC (02:17 CET, off-peak minute avoiding :00 UTC queue delays)
   workflow_dispatch:
 
 permissions:
@@ -48,9 +48,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Boot Full 5-Service Compose Stack & Run E2E Security Suite
+      - name: Boot Full 5-Service Compose Stack & Run Live DAST Security Suite
         run: |
-          bash scripts/run-compose-e2e-tests.sh
+          bash scripts/demo-mvp-reset.sh
+          python3 scripts/run-nightly-security-dast.py
 
       - name: Teardown Compose Stack
         if: always()
