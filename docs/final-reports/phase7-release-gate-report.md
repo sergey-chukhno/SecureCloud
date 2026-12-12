@@ -90,3 +90,21 @@ While M6 core services (`AUDIT-001` through `AUDIT-015`) were complete in MVP, f
   - `AUDIT-016-T06` (`platform_audit_capacity_benchmark.cpp`): 4-producer concurrent throughput (`151.4 events/s`, `batch_p50=263.8 ms`, `batch_p95=265.0 ms`, `batch_p99=265.0 ms`), bounded queue saturation (`RESOURCE_EXHAUSTED`), query bulkhead saturation (5th concurrent query `RESOURCE_EXHAUSTED` with zero ingestion starvation), OpenMetrics zero-high-cardinality check, and ClickHouse 36-month TTL DDL verification.
 - **Canonical M6 Docs & Runbooks (`AUDIT-016-T07`):** Authored `docs/architecture/audit-architecture-and-functioning.md`, `docs/architecture/audit-implementation-assessment.md`, and `docs/final-reports/walkthrough-audit-016.md`.
 - **Nightly Security, SBOM & DAST Suite Fix:** Rescheduled `.github/workflows/security-nightly.yml` to `17 1 * * *` (`01:17 UTC` / `02:17 CET`) and replaced the host C++ build script with zero-dependency Python live Compose DAST (`scripts/run-nightly-security-dast.py`) verifying TLS 1.3, `GW-011` `429` enforcement, `AUTH-011` endpoints, and ClickHouse zero-plaintext checks.
+
+---
+
+## Card 4 (`POST-001` / `CLIENT-015-T07`) — Desktop UI/UX Polish, High-DPI, Keyboard Shortcuts & WCAG QA
+
+### 1. Problem Statement & Rationale
+Before GA packaging, the desktop client needed verifiable cross-platform High-DPI sharpness (especially Windows `125%`/`150%` and Linux Wayland fractional scaling), full keyboard-only ergonomics with a discoverable shortcuts guide, and mathematical proof that all Dark/Light/High-Contrast palettes satisfy WCAG 2.1 AA (`≥ 4.5:1`) and AAA (`≥ 7.0:1`) contrast ratios without regressions.
+
+### 2. Implementation & Verification Summary
+- **High-DPI Fractional Scaling (`src/client/main.cpp`):** Enabled `QGuiApplication::setHighDpiScaleFactorRoundingPolicy(Qt::HighDpiScaleFactorRoundingPolicy::PassThrough)` before `QGuiApplication` construction.
+- **Live Accessibility Controls (`UiTheme`, `NavigationShell.qml`, `Main.qml`, `WorkspacePlaceholder.qml`, `SCDialog.qml`):**
+  - Added `zoomInFont()`, `zoomOutFont()`, `resetFontScale()`, and `toggleHighContrast()` to `UiTheme`.
+  - Added `Ctrl+K` (focus search), `Ctrl+,` (Settings), `Ctrl+=`/`Ctrl+-`/`Ctrl+0` (zoom `85%`–`140%`), `Ctrl+Shift+H` (WCAG AAA High-Contrast toggle), and `F1`/`Ctrl+/` (accessible Keyboard Shortcuts & Accessibility cheat-sheet modal with `Esc` dismissal).
+  - Added `Accessible.role: Accessible.Dialog`, responsive width clamping on `SCDialog`, and live footer `High Contrast AAA` / `Zoom: XXX%` / `?` status controls.
+- **Automated WCAG 2.1 & Headless QML QA (`tests/unit/client/ui_accessibility_and_wcag_test.cpp`):**
+  - **Dark / Light (AA `≥ 4.5:1`):** `textPrimary/bg` `18.33:1` / `16.30:1`, `textSecondary/bg` `12.92:1` / `9.45:1`, `textMuted/bg` `7.48:1` / `6.92:1`, `bubbleSelf` `5.17:1`, `focusRing` `7.54:1` / `4.72:1`.
+  - **High-Contrast Dark / Light (AAA `≥ 7.0:1`):** `textPrimary/bg` `21.00:1` / `21.00:1`, `textSecondary/bg` `19.17:1` / `17.85:1`, `bubbleSelf` `11.96:1`, `focusRing` `12.60:1` / `11.96:1`.
+  - Verified `0` QML warnings across Dark, Light, High-Contrast, and `1.40x` font scaling, plus `--smoke-test`, curated `--capture-screenshots` assets (`docs/final-reports/assets/client-015/`), and `check-format` (`1152/1152`).

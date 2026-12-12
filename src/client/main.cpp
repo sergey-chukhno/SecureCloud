@@ -58,6 +58,9 @@ int main(int argc, char* argv[]) {
         QQuickWindow::setGraphicsApi(QSGRendererInterface::Software);
     }
 
+    // Preserve exact fractional High-DPI scaling (125%, 150%, 200%) across macOS Retina, Windows, and Linux Wayland
+    QGuiApplication::setHighDpiScaleFactorRoundingPolicy(Qt::HighDpiScaleFactorRoundingPolicy::PassThrough);
+
     // Qt GUI Application initialization
     QGuiApplication app(argc, argv);
     QQuickStyle::setStyle(QStringLiteral("Basic"));

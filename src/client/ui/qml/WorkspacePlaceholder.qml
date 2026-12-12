@@ -231,13 +231,14 @@ Rectangle {
 
                     SCTextField {
                         id: masterSearchField
+                        objectName: "masterSearchField"
                         Layout.fillWidth: true
                         inputHeight: 36
                         leadingIconName: "search"
                         placeholderText: {
-                            if (workspaceRoot.activeSection === "Contacts") return qsTr("Search contacts or roles...")
-                            if (workspaceRoot.activeSection === "Files") return qsTr("Search encrypted files...")
-                            return qsTr("Search conversations...")
+                            if (workspaceRoot.activeSection === "Contacts") return qsTr("Search contacts or roles... (Ctrl+K)")
+                            if (workspaceRoot.activeSection === "Files") return qsTr("Search encrypted files... (Ctrl+K)")
+                            return qsTr("Search conversations... (Ctrl+K)")
                         }
                         text: workspaceRoot.wvm ? workspaceRoot.wvm.searchQuery : ""
                         onTextEdited: {
@@ -245,6 +246,12 @@ Rectangle {
                                 workspaceRoot.wvm.searchQuery = masterSearchField.text
                             }
                         }
+                    }
+
+                    Shortcut {
+                        sequence: "Ctrl+K"
+                        enabled: workspaceRoot.visible
+                        onActivated: masterSearchField.forceActiveFocus()
                     }
 
                     SCIconButton {

@@ -7,6 +7,7 @@ Item {
     id: navShell
 
     signal emergencyWipeRequested()
+    signal shortcutsHelpRequested()
 
     property bool isSidebarCollapsed: width < 1000
     property string alertMessage: ""
@@ -57,6 +58,11 @@ Item {
         onActivated: navigationController.navigateTo(3) // Settings
     }
     Shortcut {
+        sequence: "Ctrl+,"
+        enabled: navigationController.isAuthenticated
+        onActivated: navigationController.navigateTo(3) // Settings (Desktop standard)
+    }
+    Shortcut {
         sequence: "Ctrl+5"
         onActivated: navigationController.navigateTo(5) // StyleGuide
     }
@@ -69,6 +75,34 @@ Item {
         sequence: "Ctrl+Shift+E"
         enabled: navigationController.isAuthenticated
         onActivated: navShell.emergencyWipeRequested()
+    }
+    Shortcut {
+        sequence: "Ctrl+="
+        onActivated: Theme.zoomInFont()
+    }
+    Shortcut {
+        sequence: "Ctrl++"
+        onActivated: Theme.zoomInFont()
+    }
+    Shortcut {
+        sequence: "Ctrl+-"
+        onActivated: Theme.zoomOutFont()
+    }
+    Shortcut {
+        sequence: "Ctrl+0"
+        onActivated: Theme.resetFontScale()
+    }
+    Shortcut {
+        sequence: "Ctrl+Shift+H"
+        onActivated: Theme.toggleHighContrast()
+    }
+    Shortcut {
+        sequence: "F1"
+        onActivated: navShell.shortcutsHelpRequested()
+    }
+    Shortcut {
+        sequence: "Ctrl+/"
+        onActivated: navShell.shortcutsHelpRequested()
     }
     Shortcut {
         sequence: "Alt+Left"
