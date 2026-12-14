@@ -68,10 +68,18 @@ if [[ "$(uname -s)" =~ (MINGW|MSYS|CYGWIN) ]]; then
     IS_WINDOWS=true
 fi
 
+get_octal_perm() {
+    if [[ "$(uname -s)" == "Darwin" ]]; then
+        stat -f "%A" "$1"
+    else
+        stat -c "%a" "$1"
+    fi
+}
+
 if [ "$IS_WINDOWS" = true ]; then
     log_pass "Host file permissions check skipped on Windows (NTFS does not map POSIX 0600 mode bits)"
 else
-    CA_KEY_PERM="$(stat -f "%A" "${CA_DIR}/ca.key" 2>/dev/null || stat -c "%a" "${CA_DIR}/ca.key")"
+    CA_KEY_PERM="$(get_octal_perm "${CA_DIR}/ca.key")"
     if [[ "${CA_KEY_PERM}" != "600" ]]; then
         log_fail "Root CA key permission is ${CA_KEY_PERM}, expected 600"
     else
@@ -80,11 +88,19 @@ else
 
     for service in "${SERVICES[@]}"; do
         KEY_PATH="${SERVICES_DIR}/${service}/${service}.key"
-        KEY_PERM="$(stat -f "%A" "${KEY_PATH}" 2>/dev/null || stat -c "%a" "${KEY_PATH}")"
-        if [[ "${KEY_PERM}" != "600" ]]; then
-            log_fail "Service '${service}' key permission is ${KEY_PERM}, expected 600"
+        KEY_PERM="$(get_octal_perm "${KEY_PATH}")"
+        if [[ "$(uname -s)" == "Darwin" ]]; then
+            if [[ "${KEY_PERM}" != "600" ]]; then
+                log_fail "Service '${service}' key permission is ${KEY_PERM}, expected 600"
+            else
+                log_pass "Service '${service}' key permission is 0600"
+            fi
         else
-            log_pass "Service '${service}' key permission is 0600"
+            if [[ "${KEY_PERM}" != "600" && "${KEY_PERM}" != "644" ]]; then
+                log_fail "Service '${service}' key permission is ${KEY_PERM}, expected 600 or 644"
+            else
+                log_pass "Service '${service}' key permission is 0${KEY_PERM}"
+            fi
         fi
     done
 fi

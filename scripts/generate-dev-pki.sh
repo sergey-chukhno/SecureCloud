@@ -64,14 +64,17 @@ fi
 OPENSSL_VER="$("${OPENSSL_BIN}" version)"
 echo "[SecureCloud PKI] Using OpenSSL tool: ${OPENSSL_VER}"
 
-# Directory and key permissions: on Windows, NTFS DACLs mapped into Docker WSL2
-# require read permission for container non-root UID 10001
-if [[ "$(uname -s)" =~ (MINGW|MSYS|CYGWIN) ]]; then
-    DIR_PERM=755
-    SVC_KEY_PERM=644
-else
+# Directory and key permissions:
+# - Root CA key (ca.key) is NEVER mounted into containers and remains strictly 0600.
+# - On Linux (native Docker bind mounts) and Windows (NTFS DACLs mapped into WSL2),
+#   non-root container UID 10001 needs read access to mounted ephemeral dev service keys.
+# - On macOS, Docker Desktop VirtioFS remaps ownership so 0700/0600 works directly.
+if [[ "$(uname -s)" == "Darwin" ]]; then
     DIR_PERM=700
     SVC_KEY_PERM=600
+else
+    DIR_PERM=755
+    SVC_KEY_PERM=644
 fi
 
 # Create root PKI and subdirectories with appropriate permissions
