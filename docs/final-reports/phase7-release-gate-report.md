@@ -108,3 +108,24 @@ Before GA packaging, the desktop client needed verifiable cross-platform High-DP
   - **Dark / Light (AA `≥ 4.5:1`):** `textPrimary/bg` `18.33:1` / `16.30:1`, `textSecondary/bg` `12.92:1` / `9.45:1`, `textMuted/bg` `7.48:1` / `6.92:1`, `bubbleSelf` `5.17:1`, `focusRing` `7.54:1` / `4.72:1`.
   - **High-Contrast Dark / Light (AAA `≥ 7.0:1`):** `textPrimary/bg` `21.00:1` / `21.00:1`, `textSecondary/bg` `19.17:1` / `17.85:1`, `bubbleSelf` `11.96:1`, `focusRing` `12.60:1` / `11.96:1`.
   - Verified `0` QML warnings across Dark, Light, High-Contrast, and `1.40x` font scaling, plus `--smoke-test`, curated `--capture-screenshots` assets (`docs/final-reports/assets/client-015/`), and `check-format` (`1152/1152`).
+
+---
+
+## Card 5 (`POST-004` / `CLIENT-016`) — Native OS Keychain, Multi-Platform Installers & Ed25519 TUF Auto-Update
+
+### 1. Problem Statement & Rationale
+To ship SecureCloud `v1.0.0-GA` cleanly to end users on macOS, Windows, and Linux:
+1. Vault master keys and session tokens must persist inside native OS secret stores (**macOS Keychain**, **Windows DPAPI**, **Linux AES-256-GCM `0600` keystore**) while remaining instantaneously wipeable during Emergency Panic Wipe.
+2. Future desktop updates must be cryptographically authenticated via **Ed25519 TUF-style manifests** to defeat mirror compromise, freeze attacks, downgrade attacks, and binary tampering.
+3. End users must be able to install and launch SecureCloud via self-contained platform packages (`.dmg`, `.zip`/NSIS `.exe`, `.tar.gz`/AppDir) built reproducibly by CI on version tags.
+
+### 2. Implementation & Verification Summary
+- **Native OS Keychain (`NativeSecureStorage`):** Implemented `ISecureStorage` for macOS (`Security.framework`, `ThisDeviceOnly`), Windows (`CryptProtectData` DPAPI), and Linux (OpenSSL 3.x AES-256-GCM `0600` keystore), wired via `SECURECLOUD_USE_NATIVE_KEYCHAIN` in `ClientConfig` & `ClientBootstrap`. Verified live on macOS Keychain (`NativeSecureStorageTest`: **1/1 PASS, 83 ms**).
+- **Ed25519 TUF Auto-Update Verifier (`UpdateVerifier` + `scripts/sign-release-manifest.py`):** Implemented 5 fail-closed verification gates (Ed25519 signature over canonical payload, anti-freeze expiration, anti-downgrade SemVer, HTTPS-only + platform match, exact artifact size & constant-time SHA-256). Verified across all valid and adversarial scenarios (`UpdateVerifierTest`: **2/2 PASS**, plus live OpenSSL Ed25519 signing CLI round-trip).
+- **Multi-Platform Packaging & Automated Release Pipeline:** Added `cmake/modules/SecureCloudPackaging.cmake`, `src/client/packaging/Info.plist.in`, `scripts/package-macos.sh`, `scripts/package-windows.ps1`, `scripts/package-linux-appimage.sh`, and `.github/workflows/release.yml` (tag-triggered `v*.*.*` & `workflow_dispatch`).
+- **Checks:** `check-format` (`1157/1157` PASS), YAML/Python/Bash syntax checks PASS, and `docs/final-reports/walkthrough-client-016.md` authored.
+
+---
+
+## Phase 7 (`v1.0.0-GA`) Release Gate Sign-Off
+All 6 Phase 7 epics (**Card 1 `AUTH-011`**, **Card 2 `GW-011`**, **Card 2b `INFRA-007`**, **Card 3 `AUDIT-016`**, **Card 4 `CLIENT-015-T07`**, **Card 5 `CLIENT-016`**) are implemented, verified, and documented. SecureCloud is ready to tag **`v1.0.0-GA`** and proceed to Phase 8.

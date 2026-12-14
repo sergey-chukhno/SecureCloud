@@ -3742,6 +3742,7 @@ if(SECURECLOUD_BUILD_CLIENT AND Qt6_FOUND)
         client/navigation_controller_test.cpp
         client/ui_theme_test.cpp
         client/ui_accessibility_and_wcag_test.cpp
+        client/native_keychain_and_update_verifier_test.cpp
         client/ui_components_test.cpp
         client/window_state_manager_test.cpp
         client/x3dh_engine_test.cpp

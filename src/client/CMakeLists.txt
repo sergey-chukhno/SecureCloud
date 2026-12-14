@@ -110,6 +110,7 @@ if(Qt6_FOUND)
             infrastructure/adapters/sqlcipher_local_store.cpp
             infrastructure/adapters/file_shredder.cpp
             infrastructure/adapters/memory_secure_storage.cpp
+            infrastructure/adapters/native_secure_storage.cpp
             infrastructure/adapters/stub_crypto_provider.cpp
             infrastructure/adapters/openssl_crypto_provider.cpp
             infrastructure/adapters/key_storage_helper.cpp
@@ -130,7 +131,11 @@ if(Qt6_FOUND)
             Qt6::Network
     )
     if(WIN32)
-        target_link_libraries(securecloud_client_infra PRIVATE psapi)
+        target_link_libraries(securecloud_client_infra PRIVATE psapi crypt32)
+    elseif(APPLE)
+        find_library(SECURITY_FRAMEWORK Security REQUIRED)
+        find_library(COREFOUNDATION_FRAMEWORK CoreFoundation REQUIRED)
+        target_link_libraries(securecloud_client_infra PRIVATE ${SECURITY_FRAMEWORK} ${COREFOUNDATION_FRAMEWORK})
     endif()
 
     # 3. Application Layer (Use Cases, Lifecycle, Context)
@@ -156,6 +161,7 @@ if(Qt6_FOUND)
             application/managers/diagnostic_sanitizer.cpp
             application/managers/diagnostics_manager.cpp
             application/managers/sync_manager.cpp
+            application/managers/update_verifier.cpp
     )
     add_library(securecloud::client_app ALIAS securecloud_client_app)
     set_target_properties(securecloud_client_app PROPERTIES

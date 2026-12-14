@@ -111,3 +111,8 @@ add_subdirectory(src)
 if(BUILD_TESTING)
     add_subdirectory(tests)
 endif()
+
+# Native multi-platform CPack packaging for desktop client (CLIENT-016)
+if(SECURECLOUD_BUILD_CLIENT)
+    include(SecureCloudPackaging)
+endif()
