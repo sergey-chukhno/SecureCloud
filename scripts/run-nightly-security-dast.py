@@ -158,7 +158,7 @@ def test_clickhouse_audit_and_zero_plaintext():
             "securecloud-clickhouse-1",
             "clickhouse-client",
             "--database=securecloud_audit",
-            "--query=SELECT count() FROM audit_events WHERE position(metadata_json, 'AliceDemo#2026') > 0 OR position(metadata_json, 'WrongPassword!123') > 0",
+            "--query=SELECT count() FROM audit_events WHERE position(event_data, 'AliceDemo#2026') > 0 OR position(event_data, 'WrongPassword!123') > 0",
         ],
         capture_output=True,
         text=True,
