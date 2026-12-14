@@ -18,6 +18,7 @@ struct ClientConfig {
     std::chrono::milliseconds request_timeout_ms{15000};
     std::string database_path{};
     std::string keychain_service_id{"securecloud.desktop"};
+    bool use_native_keychain{false};
     std::chrono::milliseconds heartbeat_interval_ms{30000};
     std::chrono::milliseconds sync_poll_interval_ms{5000};
     uint32_t max_retry_attempts{3};

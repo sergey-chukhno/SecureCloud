@@ -8,6 +8,7 @@
 #include "infrastructure/adapters/default_gateway_client.hpp"
 #include "infrastructure/adapters/memory_local_store.hpp"
 #include "infrastructure/adapters/memory_secure_storage.hpp"
+#include "infrastructure/adapters/native_secure_storage.hpp"
 #include "infrastructure/adapters/openssl_crypto_provider.hpp"
 #include "infrastructure/adapters/simulated_hardware_authenticator.hpp"
 #include "infrastructure/adapters/sqlcipher_local_store.hpp"
@@ -19,7 +20,13 @@
 namespace securecloud::client::application {
 
 ClientBootstrap::ClientBootstrap(ClientConfig config)
-    : config_(std::move(config)), secure_storage_(std::make_unique<infrastructure::adapters::MemorySecureStorage>()),
+    : config_(std::move(config)),
+      secure_storage_(
+          config_.use_native_keychain
+              ? std::unique_ptr<interfaces::ISecureStorage>(
+                    std::make_unique<infrastructure::adapters::NativeSecureStorage>(config_.keychain_service_id))
+              : std::unique_ptr<interfaces::ISecureStorage>(
+                    std::make_unique<infrastructure::adapters::MemorySecureStorage>())),
       hardware_authenticator_(std::make_unique<infrastructure::adapters::SimulatedHardwareAuthenticator>()) {
     if (!config_.database_path.empty()) {
         crypto_provider_ = std::make_unique<infrastructure::adapters::OpenSslCryptoProvider>();

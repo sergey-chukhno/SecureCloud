@@ -75,6 +75,7 @@ ClientConfig ClientConfig::from_environment() {
 
     config.database_path = get_env_or_default("SECURECLOUD_DATABASE_PATH", config.database_path);
     config.keychain_service_id = get_env_or_default("SECURECLOUD_KEYCHAIN_SERVICE_ID", config.keychain_service_id);
+    config.use_native_keychain = get_env_bool_or_default("SECURECLOUD_USE_NATIVE_KEYCHAIN", config.use_native_keychain);
 
     const uint64_t heartbeat = get_env_uint64_or_default("SECURECLOUD_HEARTBEAT_INTERVAL_MS",
                                                          static_cast<uint64_t>(config.heartbeat_interval_ms.count()));

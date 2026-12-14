@@ -1,0 +1,204 @@
+name: Release Multi-Platform Client & Signed TUF Manifests
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      release_version:
+        description: 'SemVer version (e.g. 1.0.0)'
+        required: true
+        default: '1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  package-macos:
+    name: Package macOS (.dmg)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Qt 6 & Crypto Dependencies
+        run: brew install ninja qt@6 openssl@3 sqlcipher nlohmann-json googletest
+      - name: Configure & Build Client (Release)
+        run: |
+          cmake -S . -B build/release-macos -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DSECURECLOUD_BUILD_BACKEND=OFF \
+            -DSECURECLOUD_BUILD_CLIENT=ON \
+            -DSECURECLOUD_BUILD_TESTS=OFF
+          cmake --build build/release-macos --target securecloud-client --parallel
+      - name: Package macOS .app & .dmg
+        env:
+          APPLE_DEVELOPER_ID: ${{ secrets.APPLE_DEVELOPER_ID }}
+          APPLE_NOTARY_PROFILE: ${{ secrets.APPLE_NOTARY_PROFILE }}
+        run: |
+          VER="${{ inputs.release_version || github.ref_name }}"
+          VER="${VER#v}"
+          export PATH="/opt/homebrew/opt/qt@6/bin:$PATH"
+          bash scripts/package-macos.sh build/release-macos "${VER}" dist/macos
+      - name: Generate TUF Update Manifest (macOS)
+        env:
+          RELEASE_ED25519_PRIVATE_KEY: ${{ secrets.RELEASE_ED25519_PRIVATE_KEY }}
+        run: |
+          VER="${{ inputs.release_version || github.ref_name }}"
+          VER="${VER#v}"
+          DMG=$(ls dist/macos/*.dmg | head -n 1)
+          KEY_ARG=""
+          if [[ -n "${RELEASE_ED25519_PRIVATE_KEY:-}" ]]; then
+            printf '%s\n' "${RELEASE_ED25519_PRIVATE_KEY}" > /tmp/release-ed25519.pem
+            chmod 600 /tmp/release-ed25519.pem
+            KEY_ARG="--private-key-pem /tmp/release-ed25519.pem"
+          fi
+          python3 scripts/sign-release-manifest.py \
+            --version "${VER}" \
+            --platform "macos-$(uname -m)" \
+            --artifact "${DMG}" \
+            --url "https://github.com/${{ github.repository }}/releases/download/v${VER}/$(basename "${DMG}")" \
+            ${KEY_ARG} \
+            --output "dist/macos/update-manifest-macos-$(uname -m).json"
+          rm -f /tmp/release-ed25519.pem
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-macos
+          path: dist/macos/*
+
+  package-windows:
+    name: Package Windows (.zip + NSIS Setup.exe)
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: false
+          pacboy: >-
+            cmake:p
+            ninja:p
+            toolchain:p
+            openssl:p
+            sqlcipher:p
+            nlohmann-json:p
+            gtest:p
+            qt6-base:p
+            qt6-declarative:p
+            qt6-shadertools:p
+      - name: Configure & Build Client (Release)
+        run: |
+          cmake -S . -B build/release-windows -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DSECURECLOUD_BUILD_BACKEND=OFF \
+            -DSECURECLOUD_BUILD_CLIENT=ON \
+            -DSECURECLOUD_BUILD_TESTS=OFF
+          cmake --build build/release-windows --target securecloud-client --parallel
+      - name: Package Windows Installer & Portable ZIP
+        shell: pwsh
+        run: |
+          $ver = "${{ inputs.release_version }}"
+          if (-not $ver) { $ver = "${{ github.ref_name }}".TrimStart("v") }
+          $env:PATH = "C:\msys64\mingw64\bin;$env:PATH"
+          pwsh -File scripts/package-windows.ps1 -BuildDir build/release-windows -Version $ver -OutDir dist/windows
+      - name: Generate TUF Update Manifest (Windows)
+        shell: bash
+        env:
+          RELEASE_ED25519_PRIVATE_KEY: ${{ secrets.RELEASE_ED25519_PRIVATE_KEY }}
+        run: |
+          VER="${{ inputs.release_version || github.ref_name }}"
+          VER="${VER#v}"
+          ART=$(ls dist/windows/SecureCloud-Setup-*.exe dist/windows/SecureCloud-*.zip 2>/dev/null | head -n 1)
+          KEY_ARG=""
+          if [[ -n "${RELEASE_ED25519_PRIVATE_KEY:-}" ]]; then
+            printf '%s\n' "${RELEASE_ED25519_PRIVATE_KEY}" > /tmp/release-ed25519.pem
+            chmod 600 /tmp/release-ed25519.pem
+            KEY_ARG="--private-key-pem /tmp/release-ed25519.pem"
+          fi
+          python3 scripts/sign-release-manifest.py \
+            --version "${VER}" \
+            --platform "windows-x64" \
+            --artifact "${ART}" \
+            --url "https://github.com/${{ github.repository }}/releases/download/v${VER}/$(basename "${ART}")" \
+            ${KEY_ARG} \
+            --output "dist/windows/update-manifest-windows-x64.json"
+          rm -f /tmp/release-ed25519.pem
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: |
+            dist/windows/*.zip
+            dist/windows/*.exe
+            dist/windows/*.sha256
+            dist/windows/*.json
+
+  package-linux:
+    name: Package Linux (.tar.gz AppDir)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Qt 6 & Crypto Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build g++ pkg-config \
+            libssl-dev libsqlcipher-dev nlohmann-json3-dev \
+            qt6-base-dev qt6-declarative-dev qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts
+      - name: Configure & Build Client (Release)
+        run: |
+          cmake -S . -B build/release-linux -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DSECURECLOUD_BUILD_BACKEND=OFF \
+            -DSECURECLOUD_BUILD_CLIENT=ON \
+            -DSECURECLOUD_BUILD_TESTS=OFF
+          cmake --build build/release-linux --target securecloud-client --parallel
+      - name: Package Linux Bundle & TUF Manifest
+        env:
+          RELEASE_ED25519_PRIVATE_KEY: ${{ secrets.RELEASE_ED25519_PRIVATE_KEY }}
+        run: |
+          VER="${{ inputs.release_version || github.ref_name }}"
+          VER="${VER#v}"
+          bash scripts/package-linux-appimage.sh build/release-linux "${VER}" dist/linux
+          TAR=$(ls dist/linux/*.tar.gz | head -n 1)
+          KEY_ARG=""
+          if [[ -n "${RELEASE_ED25519_PRIVATE_KEY:-}" ]]; then
+            printf '%s\n' "${RELEASE_ED25519_PRIVATE_KEY}" > /tmp/release-ed25519.pem
+            chmod 600 /tmp/release-ed25519.pem
+            KEY_ARG="--private-key-pem /tmp/release-ed25519.pem"
+          fi
+          python3 scripts/sign-release-manifest.py \
+            --version "${VER}" \
+            --platform "linux-x64" \
+            --artifact "${TAR}" \
+            --url "https://github.com/${{ github.repository }}/releases/download/v${VER}/$(basename "${TAR}")" \
+            ${KEY_ARG} \
+            --output "dist/linux/update-manifest-linux-x64.json"
+          rm -f /tmp/release-ed25519.pem
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-linux
+          path: |
+            dist/linux/*.tar.gz
+            dist/linux/*.sha256
+            dist/linux/*.json
+
+  publish-draft-release:
+    name: Publish Draft GitHub Release
+    needs: [package-macos, package-windows, package-linux]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Create Draft GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${{ github.ref_name }}" release-assets/* \
+            --draft \
+            --title "SecureCloud ${{ github.ref_name }}" \
+            --notes "Automated multi-platform SecureCloud Desktop release with SHA-256 checksums and Ed25519 TUF update manifests."
