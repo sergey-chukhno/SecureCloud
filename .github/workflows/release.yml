@@ -63,7 +63,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: release-macos
-          path: dist/macos/*
+          path: |
+            dist/macos/*.dmg
+            dist/macos/*.sha256
+            dist/macos/*.json
 
   package-windows:
     name: Package Windows (.zip + NSIS Setup.exe)
