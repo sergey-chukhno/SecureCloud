@@ -30,8 +30,8 @@ if ($WinDeployQt) {
     Write-Warning "[package-windows] windeployqt not found in PATH"
 }
 
-# Copy MinGW / OpenSSL / SQLCipher runtime DLLs if present in MSYS2 MINGW64
-$MinGwBin = "C:\msys64\mingw64\bin"
+# Copy MSYS2 UCRT64 / MINGW64 runtime DLLs (OpenSSL, SQLCipher, Qt deps)
+$MinGwBin = if (Test-Path "C:\msys64\ucrt64\bin") { "C:\msys64\ucrt64\bin" } else { "C:\msys64\mingw64\bin" }
 if (Test-Path $MinGwBin) {
     $DllPatterns = @(
         "libgcc_s_seh-1.dll", "libstdc++-6.dll", "libwinpthread-1.dll",

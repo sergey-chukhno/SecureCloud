@@ -28,7 +28,7 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release \
             -DSECURECLOUD_BUILD_BACKEND=OFF \
             -DSECURECLOUD_BUILD_CLIENT=ON \
-            -DSECURECLOUD_BUILD_TESTS=OFF
+            -DBUILD_TESTING=OFF
           cmake --build build/release-macos --target securecloud-client --parallel
       - name: Package macOS .app & .dmg
         env:
@@ -75,33 +75,37 @@ jobs:
       - uses: actions/checkout@v4
       - uses: msys2/setup-msys2@v2
         with:
-          msystem: MINGW64
+          msystem: UCRT64
+          release: false
           update: false
-          pacboy: >-
-            cmake:p
-            ninja:p
-            toolchain:p
-            openssl:p
-            sqlcipher:p
-            nlohmann-json:p
-            gtest:p
-            qt6-base:p
-            qt6-declarative:p
-            qt6-shadertools:p
+          path-type: minimal
+      - name: Install UCRT64 Client Dependencies
+        run: |
+          pacman -Sy --needed --noconfirm --disable-download-timeout \
+            mingw-w64-ucrt-x86_64-toolchain \
+            mingw-w64-ucrt-x86_64-cmake \
+            mingw-w64-ucrt-x86_64-ninja \
+            mingw-w64-ucrt-x86_64-openssl \
+            mingw-w64-ucrt-x86_64-sqlcipher \
+            mingw-w64-ucrt-x86_64-nlohmann-json \
+            mingw-w64-ucrt-x86_64-gtest \
+            mingw-w64-ucrt-x86_64-qt6-base \
+            mingw-w64-ucrt-x86_64-qt6-declarative \
+            mingw-w64-ucrt-x86_64-qt6-svg
       - name: Configure & Build Client (Release)
         run: |
           cmake -S . -B build/release-windows -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DSECURECLOUD_BUILD_BACKEND=OFF \
             -DSECURECLOUD_BUILD_CLIENT=ON \
-            -DSECURECLOUD_BUILD_TESTS=OFF
+            -DBUILD_TESTING=OFF
           cmake --build build/release-windows --target securecloud-client --parallel
       - name: Package Windows Installer & Portable ZIP
         shell: pwsh
         run: |
           $ver = "${{ inputs.release_version }}"
           if (-not $ver) { $ver = "${{ github.ref_name }}".TrimStart("v") }
-          $env:PATH = "C:\msys64\mingw64\bin;$env:PATH"
+          $env:PATH = "C:\msys64\ucrt64\bin;$env:PATH"
           pwsh -File scripts/package-windows.ps1 -BuildDir build/release-windows -Version $ver -OutDir dist/windows
       - name: Generate TUF Update Manifest (Windows)
         shell: bash
@@ -144,7 +148,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             cmake ninja-build g++ pkg-config \
-            libssl-dev libsqlcipher-dev nlohmann-json3-dev \
+            libssl-dev libsqlcipher-dev nlohmann-json3-dev libgtest-dev \
             qt6-base-dev qt6-declarative-dev qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts
       - name: Configure & Build Client (Release)
         run: |
@@ -152,7 +156,7 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release \
             -DSECURECLOUD_BUILD_BACKEND=OFF \
             -DSECURECLOUD_BUILD_CLIENT=ON \
-            -DSECURECLOUD_BUILD_TESTS=OFF
+            -DBUILD_TESTING=OFF
           cmake --build build/release-linux --target securecloud-client --parallel
       - name: Package Linux Bundle & TUF Manifest
         env:

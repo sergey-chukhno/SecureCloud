@@ -52,15 +52,30 @@ def canonical_payload(manifest: dict) -> bytes:
     return ("\n".join(lines) + "\n").encode("utf-8")
 
 
+def find_openssl_binary() -> str:
+    # Prefer OpenSSL 3.x over macOS's default /usr/bin/openssl (LibreSSL lacks pkeyutl -rawin for Ed25519)
+    candidates = [
+        os.environ.get("OPENSSL_BIN", ""),
+        "/opt/homebrew/opt/openssl@3/bin/openssl",
+        "/usr/local/opt/openssl@3/bin/openssl",
+        r"C:\msys64\ucrt64\bin\openssl.exe",
+    ]
+    for path in candidates:
+        if path and os.path.isfile(path) and os.access(path, os.X_OK):
+            return path
+    return "openssl"
+
+
 def sign_ed25519(payload: bytes, private_key_pem: str) -> str:
+    openssl_bin = find_openssl_binary()
     with tempfile.NamedTemporaryFile(delete=False) as msg_f, tempfile.NamedTemporaryFile(delete=False) as sig_f:
         msg_path = msg_f.name
         sig_path = sig_f.name
         msg_f.write(payload)
     try:
-        subprocess.run(
+        proc = subprocess.run(
             [
-                "openssl",
+                openssl_bin,
                 "pkeyutl",
                 "-sign",
                 "-inkey",
@@ -71,9 +86,11 @@ def sign_ed25519(payload: bytes, private_key_pem: str) -> str:
                 "-out",
                 sig_path,
             ],
-            check=True,
             capture_output=True,
+            text=True,
         )
+        if proc.returncode != 0:
+            raise RuntimeError(f"{openssl_bin} pkeyutl -sign failed (rc={proc.returncode}): {proc.stderr.strip()}")
         with open(sig_path, "rb") as f:
             sig_bytes = f.read()
         if len(sig_bytes) != 64:
