@@ -128,4 +128,25 @@ To ship SecureCloud `v1.0.0-GA` cleanly to end users on macOS, Windows, and Linu
 ---
 
 ## Phase 7 (`v1.0.0-GA`) Release Gate Sign-Off
-All 6 Phase 7 epics (**Card 1 `AUTH-011`**, **Card 2 `GW-011`**, **Card 2b `INFRA-007`**, **Card 3 `AUDIT-016`**, **Card 4 `CLIENT-015-T07`**, **Card 5 `CLIENT-016`**) are implemented, verified, and documented. SecureCloud is ready to tag **`v1.0.0-GA`** and proceed to Phase 8.
+
+### 1. Final Release Branding & Multi-Platform `v1.0.0` Build Evidence
+- **Cross-Platform App Icon Branding (PR `#122`, `59d8afb`):** Added the rounded-squircle SecureCloud shield icon across macOS (`SecureCloud.icns` + `CFBundleIconFile`), Windows (multi-res `SecureCloud.ico` embedded via `app_icon.rc`), Linux (`512×512` hicolor PNG + `.desktop`), and Qt window chrome (`QGuiApplication::setWindowIcon`).
+- **Tag `v1.0.0` Release Pipeline (`12d7509`, GitHub Actions Run `#5` — All 4/4 Jobs Green):**
+  - `Package macOS (.dmg)`: **PASS** (`14m 2s`) — `SecureCloud-1.0.0-macos-arm64.dmg` + `.sha256` + Ed25519-signed `update-manifest-macos-arm64.json`
+  - `Package Windows (.zip + NSIS Setup.exe)`: **PASS** (`5m 13s`) — `SecureCloud-Setup-1.0.0-windows-x64.exe` + `SecureCloud-1.0.0-windows-x64.zip` + `.sha256` + Ed25519-signed `update-manifest-windows-x64.json`
+  - `Package Linux (.tar.gz AppDir)`: **PASS** (`2m 25s`) — `SecureCloud-1.0.0-linux-x86_64.tar.gz` + `.sha256` + Ed25519-signed `update-manifest-linux-x64.json`
+  - `Publish Draft GitHub Release`: **PASS** (`21s`) — Draft Release `SecureCloud v1.0.0` created with all multi-platform assets, checksums, and signed TUF manifests.
+
+### 2. Phase 7 Complete PR & Commit Traceability
+
+| Epic / Milestone | Scope | PR / Commit | Status |
+|---|---|---|---|
+| **Card 1 (`POST-003` / `AUTH-011`)** | PostgreSQL `V006` `user_profiles`, Gateway profile endpoints & scalable `O(1)` E2EE peer avatar sync | PR `#116` (`943aa0d`) | Merged |
+| **Card 2 (`POST-005` / `GW-011`)** | Tiered per-endpoint rate limiting, fail-closed right-to-left CIDR `X-Forwarded-For`, scoped `/health/*` | PR `#117` (`f30791e`) | Merged |
+| **Card 2b (`POST-006` / `INFRA-007`)** | Modular `SECURECLOUD_BUILD_BACKEND`, path-scoped DevSecOps CI/CD, CodeQL, Trivy, Gitleaks, Nightly SBOM | PR `#118` (`da389f4`) | Merged |
+| **Card 3 (`POST-002` / `AUDIT-016`)** | Multi-producer mTLS compliance suites (`T03`–`T06`), 17/17 security invariants, M6 runbooks & Nightly DAST fix | PR `#119` (`52769cc`) | Merged |
+| **Card 4 (`POST-001` / `CLIENT-015-T07`)** | High-DPI `PassThrough`, keyboard shortcuts & cheat-sheet modal, automated WCAG 2.1 AA/AAA QA | PR `#120` (`79c9b49`) | Merged |
+| **Card 5 (`POST-004` / `CLIENT-016`)** | Native OS Keychain (macOS/Win/Linux), Ed25519 TUF `UpdateVerifier`, CPack & GitHub Release workflow | PR `#121` (`ef3dcee`) | Merged |
+| **Branding & `v1.0.0` Release Polish** | Cross-platform shield icon + UCRT64/Qt 6.4/OpenSSL 3.x/NSIS/`gh release` hardening | PRs `#122`–`#126` (`12d7509`, tag `v1.0.0`) | Shipped |
+
+**Verdict:** All Phase 7 (`v1.0.0-GA`) release gates are verified and shipped across macOS, Windows, and Linux. Ready to begin **Phase 8 (`v1.1.0-OBS`)**.
