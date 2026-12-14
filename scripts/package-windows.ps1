@@ -81,18 +81,34 @@ if (Test-Path $MinGwBin) {
 
 # Mandatory standalone smoke test with stripped PATH (proves zero MSYS2/Qt host dependency!)
 Write-Host "[package-windows] Verifying standalone bundle with stripped PATH (--smoke-test)..."
+$TempOffscreenSrc = Join-Path $MsysPrefix "share\qt6\plugins\platforms\qoffscreen.dll"
+$TempOffscreenDst = Join-Path $StageDir "platforms\qoffscreen.dll"
+$CopiedTempOffscreen = $false
+if ((Test-Path $TempOffscreenSrc) -and -not (Test-Path $TempOffscreenDst)) {
+    New-Item -ItemType Directory -Force -Path (Join-Path $StageDir "platforms") | Out-Null
+    Copy-Item $TempOffscreenSrc $TempOffscreenDst -Force
+    $CopiedTempOffscreen = $true
+}
+
 $SavedPath = $env:PATH
 $SavedQpa = $env:QT_QPA_PLATFORM
 try {
     $env:PATH = "C:\Windows\System32;C:\Windows"
     $env:QT_QPA_PLATFORM = "offscreen"
-    & (Join-Path $StageDir "securecloud-client.exe") --smoke-test
-    if ($LASTEXITCODE -ne 0) {
-        throw "[package-windows] FATAL: Standalone Windows bundle failed --smoke-test (exit=$LASTEXITCODE)"
+    $Proc = Start-Process -FilePath (Join-Path $StageDir "securecloud-client.exe") -ArgumentList "--smoke-test" -WorkingDirectory $StageDir -NoNewWindow -PassThru
+    if (-not $Proc.WaitForExit(30000)) {
+        try { $Proc.Kill() } catch {}
+        throw "[package-windows] FATAL: Standalone Windows bundle --smoke-test timed out after 30s"
+    }
+    if ($Proc.ExitCode -ne 0) {
+        throw "[package-windows] FATAL: Standalone Windows bundle failed --smoke-test (exit=$($Proc.ExitCode))"
     }
 } finally {
     $env:PATH = $SavedPath
     $env:QT_QPA_PLATFORM = $SavedQpa
+    if ($CopiedTempOffscreen -and (Test-Path $TempOffscreenDst)) {
+        Remove-Item $TempOffscreenDst -Force -ErrorAction SilentlyContinue
+    }
 }
 Write-Host "[package-windows] Standalone --smoke-test PASSED!"
 
