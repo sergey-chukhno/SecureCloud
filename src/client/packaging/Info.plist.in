@@ -8,6 +8,8 @@
     <string>SecureCloud</string>
     <key>CFBundleExecutable</key>
     <string>securecloud-client</string>
+    <key>CFBundleIconFile</key>
+    <string>SecureCloud</string>
     <key>CFBundleIdentifier</key>
     <string>org.securecloud.client</string>
     <key>CFBundleInfoDictionaryVersion</key>
