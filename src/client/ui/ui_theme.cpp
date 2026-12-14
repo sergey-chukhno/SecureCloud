@@ -10,6 +10,7 @@
 namespace securecloud::client::ui {
 
 UiTheme::UiTheme(QObject* parent) : QObject(parent) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
     if (auto* app = qobject_cast<QGuiApplication*>(QGuiApplication::instance())) {
         if (auto* hints = app->styleHints()) {
             connect(hints, &QStyleHints::colorSchemeChanged, this, [this](Qt::ColorScheme) {
@@ -19,6 +20,7 @@ UiTheme::UiTheme(QObject* parent) : QObject(parent) {
             });
         }
     }
+#endif
 }
 
 ThemeMode UiTheme::themeMode() const noexcept {
@@ -104,11 +106,13 @@ int UiTheme::scaledFont(int basePointSize) const noexcept {
 }
 
 bool UiTheme::resolveSystemIsDark() const {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
     if (auto* app = qobject_cast<QGuiApplication*>(QGuiApplication::instance())) {
         if (auto* hints = app->styleHints()) {
             return hints->colorScheme() == Qt::ColorScheme::Dark;
         }
     }
+#endif
     // Default to Dark theme baseline for zero-trust security workstation if system query unavailable
     return true;
 }

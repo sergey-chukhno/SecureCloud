@@ -105,7 +105,7 @@ jobs:
         run: |
           $ver = "${{ inputs.release_version }}"
           if (-not $ver) { $ver = "${{ github.ref_name }}".TrimStart("v") }
-          $env:PATH = "C:\msys64\ucrt64\bin;$env:PATH"
+          $env:PATH = "C:\msys64\ucrt64\bin;C:\Program Files (x86)\NSIS;$env:PATH"
           pwsh -File scripts/package-windows.ps1 -BuildDir build/release-windows -Version $ver -OutDir dist/windows
       - name: Generate TUF Update Manifest (Windows)
         shell: bash
@@ -114,7 +114,10 @@ jobs:
         run: |
           VER="${{ inputs.release_version || github.ref_name }}"
           VER="${VER#v}"
-          ART=$(ls dist/windows/SecureCloud-Setup-*.exe dist/windows/SecureCloud-*.zip 2>/dev/null | head -n 1)
+          ART=$(ls dist/windows/SecureCloud-Setup-*.exe 2>/dev/null | head -n 1 || true)
+          if [[ -z "${ART}" ]]; then
+            ART=$(ls dist/windows/SecureCloud-*.zip | head -n 1)
+          fi
           KEY_ARG=""
           if [[ -n "${RELEASE_ED25519_PRIVATE_KEY:-}" ]]; then
             printf '%s\n' "${RELEASE_ED25519_PRIVATE_KEY}" > /tmp/release-ed25519.pem
