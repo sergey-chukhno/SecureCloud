@@ -59,6 +59,16 @@ else()
     target_compile_definitions(securecloud_compiler_flags INTERFACE
         _FORTIFY_SOURCE=3
     )
+
+    # GCC 14+ at -O3 (Release Docker builds) emits known libstdc++ false positives
+    # on std::set<std::vector<uint8_t>>::insert (-Wstringop-overread) and
+    # std::vector<uint8_t>::push_back after reserve (-Wfree-nonheap-object).
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        target_compile_options(securecloud_compiler_flags INTERFACE
+            -Wno-stringop-overread
+            -Wno-free-nonheap-object
+        )
+    endif()
 endif()
 
 if(WIN32 AND NOT MSVC)
