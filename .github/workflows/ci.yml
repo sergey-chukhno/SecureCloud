@@ -314,8 +314,8 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
-          ctest --preset ci-macos-client --output-on-failure --exclude-regex "ClientPerformanceBenchmarkTest|EmergencyPanicWipeIntegrationTest|EmergencyWipePipelineTest" --parallel 4
-          ctest --preset ci-macos-client --output-on-failure -R "EmergencyPanicWipeIntegrationTest|EmergencyWipePipelineTest" --parallel 1
+          ctest --preset ci-macos-client --output-on-failure --exclude-regex "ClientPerformanceBenchmarkTest|EmergencyPanicWipeIntegrationTest|EmergencyWipePipelineTest|DuressPinAndDecoyTest" --parallel 4
+          ctest --preset ci-macos-client --output-on-failure -R "EmergencyPanicWipeIntegrationTest|EmergencyWipePipelineTest|DuressPinAndDecoyTest" --parallel 1
 
   # ============================================================================
   # 6. Windows Desktop Client Build & Test (MinGW UCRT64 / Qt6, Client-Only)
@@ -442,5 +442,5 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
-          ctest --preset ci-windows-mingw-client --output-on-failure --exclude-regex "ClientPerformanceBenchmarkTest|EmergencyPanicWipeIntegrationTest|EmergencyWipePipelineTest" --parallel 4
-          ctest --preset ci-windows-mingw-client --output-on-failure -R "EmergencyPanicWipeIntegrationTest|EmergencyWipePipelineTest" --parallel 1
+          ctest --preset ci-windows-mingw-client --output-on-failure --exclude-regex "ClientPerformanceBenchmarkTest|EmergencyPanicWipeIntegrationTest|EmergencyWipePipelineTest|DuressPinAndDecoyTest" --parallel 4
+          ctest --preset ci-windows-mingw-client --output-on-failure -R "EmergencyPanicWipeIntegrationTest|EmergencyWipePipelineTest|DuressPinAndDecoyTest" --parallel 1
