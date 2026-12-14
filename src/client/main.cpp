@@ -13,6 +13,7 @@
 #include <QDir>
 #include <QEventLoop>
 #include <QGuiApplication>
+#include <QIcon>
 #include <QImage>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
@@ -66,6 +67,7 @@ int main(int argc, char* argv[]) {
     QQuickStyle::setStyle(QStringLiteral("Basic"));
     app.setApplicationName(QStringLiteral("SecureCloud Client"));
     app.setOrganizationName(QStringLiteral("SecureCloud"));
+    app.setWindowIcon(QIcon(QStringLiteral(":/icons/securecloud.png")));
     app.setApplicationVersion(
         QString::fromUtf8(securecloud::common::get_version_string().data(),
                           static_cast<qsizetype>(securecloud::common::get_version_string().size())));

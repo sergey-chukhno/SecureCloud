@@ -23,6 +23,9 @@ mkdir -p "${APP_DIR}/Contents/MacOS" "${APP_DIR}/Contents/Resources"
 
 cp "${BINARY}" "${APP_DIR}/Contents/MacOS/securecloud-client"
 chmod +x "${APP_DIR}/Contents/MacOS/securecloud-client"
+if [[ -f "src/client/packaging/icons/SecureCloud.icns" ]]; then
+    cp "src/client/packaging/icons/SecureCloud.icns" "${APP_DIR}/Contents/Resources/SecureCloud.icns"
+fi
 sed "s/@PROJECT_VERSION@/${VERSION}/g" src/client/packaging/Info.plist.in > "${APP_DIR}/Contents/Info.plist"
 
 if command -v macdeployqt >/dev/null 2>&1; then

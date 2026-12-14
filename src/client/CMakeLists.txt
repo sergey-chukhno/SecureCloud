@@ -208,9 +208,14 @@ if(Qt6_FOUND)
     )
 
     # 5. Desktop Client Executable Target
+    set(SECURECLOUD_CLIENT_PLATFORM_SOURCES "")
+    if(WIN32)
+        list(APPEND SECURECLOUD_CLIENT_PLATFORM_SOURCES packaging/app_icon.rc)
+    endif()
     add_executable(securecloud-client
             main.cpp
             ui/qml.qrc
+            ${SECURECLOUD_CLIENT_PLATFORM_SOURCES}
     )
     set_target_properties(securecloud-client PROPERTIES
             AUTOMOC ON
