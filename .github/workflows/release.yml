@@ -21,7 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install Qt 6 & Crypto Dependencies
-        run: brew install ninja qt@6 openssl@3 sqlcipher nlohmann-json googletest
+        run: brew install ninja qtbase qtdeclarative qtshadertools qtsvg openssl@3 sqlcipher nlohmann-json googletest
       - name: Configure & Build Client (Release)
         run: |
           cmake -S . -B build/release-macos -G Ninja \
@@ -37,7 +37,7 @@ jobs:
         run: |
           VER="${{ inputs.release_version || github.ref_name }}"
           VER="${VER#v}"
-          export PATH="/opt/homebrew/opt/qt@6/bin:$PATH"
+          export PATH="/opt/homebrew/opt/qtbase/bin:/opt/homebrew/opt/qtdeclarative/bin:$PATH"
           bash scripts/package-macos.sh build/release-macos "${VER}" dist/macos
       - name: Generate TUF Update Manifest (macOS)
         env:
