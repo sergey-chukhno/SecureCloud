@@ -20,12 +20,12 @@ inline constexpr std::string_view k_header_device_id = "x-device-id";
 
 /// Generic caller context extracted from incoming gRPC ServerContext and mTLS peer credentials
 struct CallerContext {
-    std::string user_id;
-    std::string device_id;
-    std::string correlation_id;
-    std::string traceparent;
-    std::string trace_id;
-    std::string parent_span_id;
+    std::string user_id{};
+    std::string device_id{};
+    std::string correlation_id{};
+    std::string traceparent{};
+    std::string trace_id{};
+    std::string parent_span_id{};
     std::string peer_identity{"anonymous"}; // Extracted from mTLS SAN (e.g. "gateway", "auth")
 };
 

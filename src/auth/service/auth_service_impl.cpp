@@ -1,7 +1,5 @@
 #include "auth/service/auth_service_impl.hpp"
 
-#include "securecloud/tracing/grpc_span.hpp"
-
 #include "auth/crypto/token_crypto.hpp"
 #include "auth/domain/token_claims.hpp"
 #include "securecloud/security/mtls_config.hpp"

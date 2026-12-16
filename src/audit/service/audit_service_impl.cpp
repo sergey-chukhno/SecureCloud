@@ -1,7 +1,5 @@
 #include "service/audit_service_impl.hpp"
 
-#include "securecloud/tracing/grpc_span.hpp"
-
 #include "domain/audit_event_validator.hpp"
 #include "securecloud/tracing/grpc_span.hpp"
 #include "telemetry/audit_metrics.hpp"
