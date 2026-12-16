@@ -106,6 +106,7 @@ add_library(securecloud_gateway_http STATIC
         http/middleware/drain_middleware.cpp
         http/middleware/request_id_middleware.cpp
         http/middleware/logging_middleware.cpp
+        http/middleware/metrics_middleware.cpp
         http/middleware/resource_limiter_middleware.cpp
         http/middleware/rate_limiter_middleware.cpp
         http/auth/bearer_token_extractor.cpp

@@ -26,6 +26,8 @@ add_library(securecloud_common STATIC
     src/health/health_service_impl.cpp
     src/health/transport_probe.cpp
     src/grpc/caller_context.cpp
+    src/metrics/metrics_registry.cpp
+    src/metrics/metrics_http_server.cpp
 )
 
 

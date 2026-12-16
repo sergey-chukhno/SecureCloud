@@ -17,6 +17,7 @@
 #include "http/auth/local_token_verifier.hpp"
 #include "http/middleware/drain_middleware.hpp"
 #include "http/middleware/logging_middleware.hpp"
+#include "http/middleware/metrics_middleware.hpp"
 #include "http/middleware/rate_limiter_middleware.hpp"
 #include "http/middleware/request_id_middleware.hpp"
 #include "http/middleware/resource_limiter_middleware.hpp"
@@ -39,6 +40,8 @@
 #include "securecloud/configuration/validation_error.hpp"
 #include "securecloud/health/health_service_impl.hpp"
 #include "securecloud/health/health_status_manager.hpp"
+#include "securecloud/metrics/metrics_http_server.hpp"
+#include "securecloud/metrics/metrics_registry.hpp"
 #include "securecloud/security/mtls_config.hpp"
 
 #include <atomic>
@@ -137,6 +140,27 @@ int run_service() {
 
     securecloud::gateway::grpc::GrpcChannelManager channel_manager(config);
     auto audit_metrics = std::make_shared<securecloud::gateway::audit::AuditProducerMetrics>();
+    auto metrics_registry = std::make_shared<securecloud::common::metrics::MetricsRegistry>(config.common.service_name);
+    metrics_registry->register_collector("gateway_audit_producer",
+                                         [audit_metrics]() { return audit_metrics->to_openmetrics_text(); });
+    std::unique_ptr<securecloud::common::metrics::MetricsHttpServer> metrics_server;
+    if (config.common.metrics_port > 0) {
+        securecloud::common::metrics::MetricsHttpServerConfig metrics_cfg{
+            .bind_host = config.common.metrics_host,
+            .port = config.common.metrics_port,
+        };
+        metrics_server =
+            std::make_unique<securecloud::common::metrics::MetricsHttpServer>(metrics_registry, metrics_cfg);
+        if (metrics_server->start()) {
+            std::cout << "[SecureCloud] [" << config.common.service_name << "] Prometheus /metrics listening on "
+                      << config.common.metrics_host << ":" << metrics_server->bound_port() << "\n";
+        } else {
+            std::cerr << "[SecureCloud] [" << config.common.service_name
+                      << "] WARNING: Failed to start Prometheus /metrics server on "
+                      << config.common.metrics_listen_address() << "\n";
+            metrics_server.reset();
+        }
+    }
     securecloud::gateway::health::GatewayHealthEvaluator health_evaluator(channel_manager, audit_metrics);
     health_manager.set_readiness_evaluator([&health_evaluator] { return health_evaluator.evaluate_readiness(); });
 
@@ -271,6 +295,7 @@ int run_service() {
     securecloud::gateway::http::Router router;
     router.use(std::make_shared<securecloud::gateway::http::RequestIdMiddleware>());
     router.use(std::make_shared<securecloud::gateway::http::LoggingMiddleware>());
+    router.use(std::make_shared<securecloud::gateway::http::MetricsMiddleware>(metrics_registry));
     router.use(std::make_shared<securecloud::gateway::http::DrainMiddleware>(drain_manager));
     router.use(std::make_shared<securecloud::gateway::http::ResourceLimiterMiddleware>(config));
     router.use(std::make_shared<securecloud::gateway::http::AuthenticationMiddleware>(security_policy, token_validator,
@@ -376,6 +401,7 @@ int run_service() {
     }
     drain_manager->start_drain(std::chrono::milliseconds(5000));
     health_manager.set_shutting_down(true);
+    metrics_registry->set_up(false);
 
     if (https_server) {
         std::cout << "[SecureCloud] [" << config.common.service_name << "] Shutting down HTTPS server...\n";
@@ -391,6 +417,9 @@ int run_service() {
     }
     if (audit_dispatcher) {
         audit_dispatcher->stop();
+    }
+    if (metrics_server) {
+        metrics_server->stop();
     }
     channel_manager.reset();
     std::cout << "[SecureCloud] [" << config.common.service_name << "] Shutting down mTLS server...\n";

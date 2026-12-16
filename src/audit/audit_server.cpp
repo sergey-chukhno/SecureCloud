@@ -116,6 +116,27 @@ bool AuditServer::start() {
         health_evaluator_->start();
     }
     telemetry::AuditMetrics::instance().set_service_draining(false);
+
+    metrics_registry_ = std::make_shared<common::metrics::MetricsRegistry>(config_.common.service_name);
+    metrics_registry_->register_collector("audit_ingestion",
+                                          []() { return telemetry::AuditMetrics::instance().to_prometheus_text(); });
+    if (config_.common.metrics_port > 0) {
+        common::metrics::MetricsHttpServerConfig metrics_cfg{
+            .bind_host = config_.common.metrics_host,
+            .port = config_.common.metrics_port,
+        };
+        metrics_server_ = std::make_unique<common::metrics::MetricsHttpServer>(metrics_registry_, metrics_cfg);
+        if (metrics_server_->start()) {
+            std::cout << "[SecureCloud] [" << config_.common.service_name << "] Prometheus /metrics listening on "
+                      << config_.common.metrics_host << ":" << metrics_server_->bound_port() << "\n";
+        } else {
+            std::cerr << "[SecureCloud] [" << config_.common.service_name
+                      << "] WARNING: Failed to start Prometheus /metrics server on "
+                      << config_.common.metrics_listen_address() << "\n";
+            metrics_server_.reset();
+        }
+    }
+
     state_.store(ServiceState::Running, std::memory_order_release);
 
     security::SecurityEventContext start_ctx;
@@ -146,6 +167,9 @@ void AuditServer::stop() {
     if (health_evaluator_) {
         health_evaluator_->stop();
     }
+    if (metrics_registry_) {
+        metrics_registry_->set_up(false);
+    }
     telemetry::AuditMetrics::instance().set_service_draining(true);
 
     // Phase 2: Reject New Ingress
@@ -169,6 +193,11 @@ void AuditServer::stop() {
         auto deadline =
             std::chrono::system_clock::now() + std::chrono::milliseconds(config_.retention.shutdown_grace_period_ms);
         server_->Shutdown(deadline);
+    }
+
+    if (metrics_server_) {
+        metrics_server_->stop();
+        metrics_server_.reset();
     }
 
     // Phase 7: Transition state to Stopped

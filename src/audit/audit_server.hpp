@@ -8,6 +8,8 @@
 #include "repository/clickhouse_client.hpp"
 #include "securecloud/health/health_service_impl.hpp"
 #include "securecloud/health/health_status_manager.hpp"
+#include "securecloud/metrics/metrics_http_server.hpp"
+#include "securecloud/metrics/metrics_registry.hpp"
 #include "security/internal_security_event_recorder.hpp"
 #include "service/audit_ingestion_service.hpp"
 #include "service/audit_query_service_impl.hpp"
@@ -80,6 +82,8 @@ class AuditServer {
     std::unique_ptr<grpc::Server> server_;
     std::shared_ptr<common::health::HealthStatusManager> health_manager_;
     std::unique_ptr<common::health::HealthServiceImpl> health_service_;
+    std::shared_ptr<common::metrics::MetricsRegistry> metrics_registry_;
+    std::unique_ptr<common::metrics::MetricsHttpServer> metrics_server_;
 };
 
 } // namespace securecloud::audit

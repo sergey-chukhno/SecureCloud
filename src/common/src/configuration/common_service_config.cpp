@@ -101,10 +101,47 @@ std::chrono::milliseconds resolve_shutdown_timeout(const ConfigurationSource& so
     return k_default_shutdown_timeout;
 }
 
+uint16_t resolve_metrics_port(const ConfigurationSource& source, const std::string& upper_service,
+                              ValidationResult& out_errors) {
+    const std::string port_var = "SECURECLOUD_" + upper_service + "_METRICS_PORT";
+    auto opt_port = source.get(port_var);
+    if (!opt_port.has_value()) {
+        return 0;
+    }
+    if (opt_port.value() == "0") {
+        return 0;
+    }
+    auto parsed = ConfigParser::parse_uint16(port_var, opt_port.value(), out_errors);
+    return parsed.value_or(0);
+}
+
+std::string resolve_metrics_host(const ConfigurationSource& source, const std::string& upper_service,
+                                 ValidationResult& out_errors) {
+    const std::string service_host_var = "SECURECLOUD_" + upper_service + "_METRICS_HOST";
+    auto opt_service_host = source.get(service_host_var);
+    if (opt_service_host.has_value()) {
+        auto parsed = ConfigParser::parse_string(service_host_var, opt_service_host.value(), out_errors, false);
+        return parsed.value_or("0.0.0.0");
+    }
+
+    auto opt_global_host = source.get("SECURECLOUD_METRICS_HOST");
+    if (opt_global_host.has_value()) {
+        auto parsed =
+            ConfigParser::parse_string("SECURECLOUD_METRICS_HOST", opt_global_host.value(), out_errors, false);
+        return parsed.value_or("0.0.0.0");
+    }
+
+    return "0.0.0.0";
+}
+
 } // namespace
 
 std::string CommonServiceConfig::listen_address() const {
     return grpc_host + ":" + std::to_string(grpc_port);
+}
+
+std::string CommonServiceConfig::metrics_listen_address() const {
+    return metrics_host + ":" + std::to_string(metrics_port);
 }
 
 CommonServiceConfig CommonServiceConfig::load(const ConfigurationSource& source, std::string_view service_name,
@@ -118,6 +155,8 @@ CommonServiceConfig CommonServiceConfig::load(const ConfigurationSource& source,
 
     config.grpc_port = resolve_grpc_port(source, service_name, upper_service, default_port, out_errors);
     config.grpc_host = resolve_grpc_host(source, upper_service, out_errors);
+    config.metrics_port = resolve_metrics_port(source, upper_service, out_errors);
+    config.metrics_host = resolve_metrics_host(source, upper_service, out_errors);
     config.tls_credentials = resolve_tls_credentials(source, out_errors);
     config.shutdown_timeout = resolve_shutdown_timeout(source, out_errors);
 

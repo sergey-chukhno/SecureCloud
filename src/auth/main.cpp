@@ -1,4 +1,5 @@
 #include "auth/audit/auth_audit_client.hpp"
+#include "auth/audit/auth_outbox_metrics.hpp"
 #include "auth/audit/auth_outbox_relay.hpp"
 #include "auth/crypto/argon2id_hasher.hpp"
 #include "auth/crypto/mfa_secret_protector.hpp"
@@ -30,6 +31,8 @@
 #include "securecloud/configuration/validation_error.hpp"
 #include "securecloud/health/health_service_impl.hpp"
 #include "securecloud/health/health_status_manager.hpp"
+#include "securecloud/metrics/metrics_http_server.hpp"
+#include "securecloud/metrics/metrics_registry.hpp"
 #include "securecloud/security/mtls_config.hpp"
 
 #include <atomic>
@@ -209,6 +212,28 @@ int run_service() {
     health_manager.set_live(true);
     health_manager.set_ready(true);
 
+    auto metrics_registry = std::make_shared<securecloud::common::metrics::MetricsRegistry>(config.common.service_name);
+    metrics_registry->register_collector(
+        "auth_outbox", []() { return securecloud::auth::audit::AuthOutboxMetrics::instance().to_prometheus_text(); });
+    std::unique_ptr<securecloud::common::metrics::MetricsHttpServer> metrics_server;
+    if (config.common.metrics_port > 0) {
+        securecloud::common::metrics::MetricsHttpServerConfig metrics_cfg{
+            .bind_host = config.common.metrics_host,
+            .port = config.common.metrics_port,
+        };
+        metrics_server =
+            std::make_unique<securecloud::common::metrics::MetricsHttpServer>(metrics_registry, metrics_cfg);
+        if (metrics_server->start()) {
+            std::cout << "[SecureCloud] [" << config.common.service_name << "] Prometheus /metrics listening on "
+                      << config.common.metrics_host << ":" << metrics_server->bound_port() << "\n";
+        } else {
+            std::cerr << "[SecureCloud] [" << config.common.service_name
+                      << "] WARNING: Failed to start Prometheus /metrics server on "
+                      << config.common.metrics_listen_address() << "\n";
+            metrics_server.reset();
+        }
+    }
+
     std::cout << "[SecureCloud] [" << config.common.service_name << "] mTLS server listening strictly on "
               << server_address << " with service identity 'DNS:" << config.common.service_name << "'\n";
 
@@ -224,6 +249,7 @@ int run_service() {
 
     // Step 1: Set health status to NOT_SERVING (set_shutting_down(true))
     health_manager.set_shutting_down(true);
+    metrics_registry->set_up(false);
 
     // Step 2: Bounded gRPC server shutdown with 5s timeout using std::chrono::system_clock
     const auto grpc_deadline = std::chrono::system_clock::now() + k_grpc_shutdown_timeout;
@@ -241,6 +267,10 @@ int run_service() {
     // Step 5: Bounded database pool drain (2s)
     if (pool) {
         pool->shutdown(k_pool_drain_timeout);
+    }
+
+    if (metrics_server) {
+        metrics_server->stop();
     }
 
     // Step 6: Process termination with exit code 0
