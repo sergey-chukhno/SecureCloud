@@ -1,6 +1,9 @@
 #include "service/audit_service_impl.hpp"
 
+#include "securecloud/tracing/grpc_span.hpp"
+
 #include "domain/audit_event_validator.hpp"
+#include "securecloud/tracing/grpc_span.hpp"
 #include "telemetry/audit_metrics.hpp"
 
 #include <chrono>
@@ -205,6 +208,7 @@ grpc::Status AuditServiceImpl::SubmitAuditEvent(grpc::ServerContext* context,
 grpc::Status AuditServiceImpl::BatchSubmitAuditEvents(grpc::ServerContext* context,
                                                       const v1::BatchSubmitAuditEventsRequest* request,
                                                       v1::BatchSubmitAuditEventsResponse* response) {
+    auto rpc_span = common::tracing::start_grpc_server_span(context, "AuditIngestionService/BatchSubmitAuditEvents");
 
     auto& metrics = telemetry::AuditMetrics::instance();
 
