@@ -134,6 +134,33 @@ std::string resolve_metrics_host(const ConfigurationSource& source, const std::s
     return "0.0.0.0";
 }
 
+std::string resolve_otlp_endpoint(const ConfigurationSource& source) {
+    auto opt = source.get("SECURECLOUD_OTLP_ENDPOINT");
+    if (!opt.has_value()) {
+        return {};
+    }
+    return opt.value();
+}
+
+double resolve_trace_sample_ratio(const ConfigurationSource& source, ValidationResult& out_errors) {
+    auto opt = source.get("SECURECLOUD_TRACE_SAMPLE_RATIO");
+    if (!opt.has_value() || opt.value().empty()) {
+        return 1.0;
+    }
+    try {
+        size_t idx = 0;
+        const double ratio = std::stod(opt.value(), &idx);
+        if (idx != opt.value().size() || ratio < 0.0 || ratio > 1.0) {
+            out_errors.add_error("SECURECLOUD_TRACE_SAMPLE_RATIO", "Must be a floating-point number in [0.0, 1.0]");
+            return 1.0;
+        }
+        return ratio;
+    } catch (...) {
+        out_errors.add_error("SECURECLOUD_TRACE_SAMPLE_RATIO", "Must be a valid floating-point number in [0.0, 1.0]");
+        return 1.0;
+    }
+}
+
 } // namespace
 
 std::string CommonServiceConfig::listen_address() const {
@@ -157,6 +184,8 @@ CommonServiceConfig CommonServiceConfig::load(const ConfigurationSource& source,
     config.grpc_host = resolve_grpc_host(source, upper_service, out_errors);
     config.metrics_port = resolve_metrics_port(source, upper_service, out_errors);
     config.metrics_host = resolve_metrics_host(source, upper_service, out_errors);
+    config.otlp_endpoint = resolve_otlp_endpoint(source);
+    config.trace_sample_ratio = resolve_trace_sample_ratio(source, out_errors);
     config.tls_credentials = resolve_tls_credentials(source, out_errors);
     config.shutdown_timeout = resolve_shutdown_timeout(source, out_errors);
 

@@ -1,5 +1,7 @@
 #include "grpc/auth_service_client.hpp"
 
+#include "securecloud/tracing/grpc_span.hpp"
+
 #include <grpcpp/grpcpp.h>
 #include <utility>
 
@@ -27,9 +29,13 @@ AuthServiceClient::authenticate(const securecloud::auth::v1::AuthenticateRequest
     if (!stub_) {
         return null_stub_error();
     }
+    auto rpc_span = common::tracing::start_grpc_client_span(ctx.traceparent(), "gRPC AuthService/Authenticate", "auth");
     securecloud::auth::v1::AuthenticateResponse resp;
     auto status = stub_->Authenticate(&ctx.raw_context(), req, &resp);
     if (!status.ok()) {
+        if (rpc_span) {
+            rpc_span->set_status(common::tracing::SpanStatus::Error);
+        }
         return DependencyError::from_grpc_status(status);
     }
     return resp;
@@ -40,9 +46,14 @@ AuthServiceClient::validate_session(const securecloud::auth::v1::ValidateSession
     if (!stub_) {
         return null_stub_error();
     }
+    auto rpc_span =
+        common::tracing::start_grpc_client_span(ctx.traceparent(), "gRPC AuthService/ValidateSession", "auth");
     securecloud::auth::v1::ValidateSessionResponse resp;
     auto status = stub_->ValidateSession(&ctx.raw_context(), req, &resp);
     if (!status.ok()) {
+        if (rpc_span) {
+            rpc_span->set_status(common::tracing::SpanStatus::Error);
+        }
         return DependencyError::from_grpc_status(status);
     }
     return resp;
@@ -53,9 +64,14 @@ AuthServiceClient::refresh_session(const securecloud::auth::v1::RefreshSessionRe
     if (!stub_) {
         return null_stub_error();
     }
+    auto rpc_span =
+        common::tracing::start_grpc_client_span(ctx.traceparent(), "gRPC AuthService/RefreshSession", "auth");
     securecloud::auth::v1::RefreshSessionResponse resp;
     auto status = stub_->RefreshSession(&ctx.raw_context(), req, &resp);
     if (!status.ok()) {
+        if (rpc_span) {
+            rpc_span->set_status(common::tracing::SpanStatus::Error);
+        }
         return DependencyError::from_grpc_status(status);
     }
     return resp;

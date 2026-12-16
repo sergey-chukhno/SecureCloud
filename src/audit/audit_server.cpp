@@ -137,6 +137,15 @@ bool AuditServer::start() {
         }
     }
 
+    common::tracing::TracerConfig tracer_cfg;
+    tracer_cfg.service_name = config_.common.service_name;
+    tracer_cfg.service_version = std::string(common::get_version_string());
+    tracer_cfg.otlp_endpoint = config_.common.otlp_endpoint;
+    tracer_cfg.sample_ratio = config_.common.trace_sample_ratio;
+    tracer_ = std::make_shared<common::tracing::Tracer>(std::move(tracer_cfg));
+    tracer_->start();
+    common::tracing::Tracer::set_global_tracer(tracer_);
+
     state_.store(ServiceState::Running, std::memory_order_release);
 
     security::SecurityEventContext start_ctx;
@@ -198,6 +207,11 @@ void AuditServer::stop() {
     if (metrics_server_) {
         metrics_server_->stop();
         metrics_server_.reset();
+    }
+    if (tracer_) {
+        tracer_->shutdown();
+        common::tracing::Tracer::set_global_tracer(nullptr);
+        tracer_.reset();
     }
 
     // Phase 7: Transition state to Stopped

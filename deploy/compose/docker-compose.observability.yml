@@ -1,0 +1,49 @@
+# SecureCloud Phase 8 Observability Overlay (OBS-002+)
+# Usage:
+#   docker compose -f deploy/compose/docker-compose.yml \
+#                  -f deploy/compose/docker-compose.observability.yml up -d
+#
+# Starts Jaeger all-in-one (OTLP/HTTP :4318 + UI on 127.0.0.1:16686) and wires
+# SECURECLOUD_OTLP_ENDPOINT across all 5 SecureCloud microservices.
+
+services:
+  jaeger:
+    image: jaegertracing/all-in-one:1.62.0
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    networks:
+      - securecloud-dev
+    ports:
+      - "127.0.0.1:${JAEGER_UI_HOST_PORT:-16686}:16686"
+      - "127.0.0.1:${JAEGER_OTLP_HTTP_HOST_PORT:-4318}:4318"
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:14269/ || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  gateway:
+    environment:
+      SECURECLOUD_OTLP_ENDPOINT: ${SECURECLOUD_OTLP_ENDPOINT:-http://jaeger:4318/v1/traces}
+      SECURECLOUD_TRACE_SAMPLE_RATIO: ${SECURECLOUD_TRACE_SAMPLE_RATIO:-1.0}
+
+  auth:
+    environment:
+      SECURECLOUD_OTLP_ENDPOINT: ${SECURECLOUD_OTLP_ENDPOINT:-http://jaeger:4318/v1/traces}
+      SECURECLOUD_TRACE_SAMPLE_RATIO: ${SECURECLOUD_TRACE_SAMPLE_RATIO:-1.0}
+
+  messaging:
+    environment:
+      SECURECLOUD_OTLP_ENDPOINT: ${SECURECLOUD_OTLP_ENDPOINT:-http://jaeger:4318/v1/traces}
+      SECURECLOUD_TRACE_SAMPLE_RATIO: ${SECURECLOUD_TRACE_SAMPLE_RATIO:-1.0}
+
+  files:
+    environment:
+      SECURECLOUD_OTLP_ENDPOINT: ${SECURECLOUD_OTLP_ENDPOINT:-http://jaeger:4318/v1/traces}
+      SECURECLOUD_TRACE_SAMPLE_RATIO: ${SECURECLOUD_TRACE_SAMPLE_RATIO:-1.0}
+
+  audit:
+    environment:
+      SECURECLOUD_OTLP_ENDPOINT: ${SECURECLOUD_OTLP_ENDPOINT:-http://jaeger:4318/v1/traces}
+      SECURECLOUD_TRACE_SAMPLE_RATIO: ${SECURECLOUD_TRACE_SAMPLE_RATIO:-1.0}

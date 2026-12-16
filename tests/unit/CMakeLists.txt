@@ -104,6 +104,35 @@ target_link_libraries(securecloud_gateway_metrics_middleware_test PRIVATE
 
 gtest_discover_tests(securecloud_gateway_metrics_middleware_test ${SECURECLOUD_TEST_PROPERTIES})
 
+# OBS-002: W3C Trace Context & OTLP Tracer Unit Tests
+add_executable(securecloud_tracing_test
+    common/tracing_test.cpp
+)
+
+target_link_libraries(securecloud_tracing_test PRIVATE
+    securecloud::common
+    securecloud::compiler_flags
+    GTest::gtest_main
+)
+
+gtest_discover_tests(securecloud_tracing_test ${SECURECLOUD_TEST_PROPERTIES})
+
+# OBS-002: Gateway TracingMiddleware & gRPC Propagation Unit Tests
+add_executable(securecloud_gateway_tracing_middleware_test
+    gateway/tracing_middleware_test.cpp
+)
+
+target_link_libraries(securecloud_gateway_tracing_middleware_test PRIVATE
+    securecloud::gateway_http
+    securecloud::gateway_grpc
+    securecloud::common
+    securecloud::httplib
+    securecloud::compiler_flags
+    GTest::gtest_main
+)
+
+gtest_discover_tests(securecloud_gateway_tracing_middleware_test ${SECURECLOUD_TEST_PROPERTIES})
+
 # Custom target to explicitly execute generated contract verification
 if(WIN32)
     # Ensure Windows runtime finds dependent DLLs from the active compiler toolchain and vcpkg

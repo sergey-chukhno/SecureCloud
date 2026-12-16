@@ -34,6 +34,7 @@
 #include "securecloud/metrics/metrics_http_server.hpp"
 #include "securecloud/metrics/metrics_registry.hpp"
 #include "securecloud/security/mtls_config.hpp"
+#include "securecloud/tracing/tracer.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -234,6 +235,15 @@ int run_service() {
         }
     }
 
+    securecloud::common::tracing::TracerConfig tracer_cfg;
+    tracer_cfg.service_name = config.common.service_name;
+    tracer_cfg.service_version = std::string(securecloud::common::get_version_string());
+    tracer_cfg.otlp_endpoint = config.common.otlp_endpoint;
+    tracer_cfg.sample_ratio = config.common.trace_sample_ratio;
+    auto tracer = std::make_shared<securecloud::common::tracing::Tracer>(std::move(tracer_cfg));
+    tracer->start();
+    securecloud::common::tracing::Tracer::set_global_tracer(tracer);
+
     std::cout << "[SecureCloud] [" << config.common.service_name << "] mTLS server listening strictly on "
               << server_address << " with service identity 'DNS:" << config.common.service_name << "'\n";
 
@@ -272,6 +282,8 @@ int run_service() {
     if (metrics_server) {
         metrics_server->stop();
     }
+    tracer->shutdown();
+    securecloud::common::tracing::Tracer::set_global_tracer(nullptr);
 
     // Step 6: Process termination with exit code 0
     std::cout << "[SecureCloud] [" << config.common.service_name << "] Graceful shutdown completed successfully.\n";

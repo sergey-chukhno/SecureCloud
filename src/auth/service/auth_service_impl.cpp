@@ -3,6 +3,7 @@
 #include "auth/crypto/token_crypto.hpp"
 #include "auth/domain/token_claims.hpp"
 #include "securecloud/security/mtls_config.hpp"
+#include "securecloud/tracing/grpc_span.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -163,6 +164,7 @@ void AuthServiceImpl::log_rpc_execution(std::string_view rpc_name, const ::grpc:
 ::grpc::Status AuthServiceImpl::Authenticate(::grpc::ServerContext* context,
                                              const ::securecloud::auth::v1::AuthenticateRequest* request,
                                              ::securecloud::auth::v1::AuthenticateResponse* response) {
+    auto rpc_span = common::tracing::start_grpc_server_span(context, "AuthService/Authenticate");
     auto start = std::chrono::steady_clock::now();
 
     if (!request || !response) {

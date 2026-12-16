@@ -28,6 +28,8 @@ add_library(securecloud_common STATIC
     src/grpc/caller_context.cpp
     src/metrics/metrics_registry.cpp
     src/metrics/metrics_http_server.cpp
+    src/tracing/trace_context.cpp
+    src/tracing/tracer.cpp
 )
 
 
