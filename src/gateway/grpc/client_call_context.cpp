@@ -1,5 +1,7 @@
 #include "client_call_context.hpp"
 
+#include "securecloud/tracing/trace_context.hpp"
+
 #include <algorithm>
 #include <utility>
 
@@ -29,7 +31,7 @@ ClientCallContext::ClientCallContext(std::string_view request_id, std::chrono::m
 ClientCallContext::ClientCallContext(ClientCallContext&& other) noexcept
     : context_(std::move(other.context_)), cancelled_(other.cancelled_.load(std::memory_order_relaxed)),
       deadline_tp_(other.deadline_tp_), request_id_(std::move(other.request_id_)),
-      client_service_(std::move(other.client_service_)) {}
+      client_service_(std::move(other.client_service_)), traceparent_(std::move(other.traceparent_)) {}
 
 ClientCallContext& ClientCallContext::operator=(ClientCallContext&& other) noexcept {
     if (this != &other) {
@@ -38,6 +40,7 @@ ClientCallContext& ClientCallContext::operator=(ClientCallContext&& other) noexc
         deadline_tp_ = other.deadline_tp_;
         request_id_ = std::move(other.request_id_);
         client_service_ = std::move(other.client_service_);
+        traceparent_ = std::move(other.traceparent_);
     }
     return *this;
 }
@@ -48,12 +51,22 @@ void ClientCallContext::initialize_context(const CallContextOptions& options) {
     context_->set_deadline(deadline_tp_);
     request_id_ = options.request_id;
     client_service_ = options.client_service;
+    traceparent_ = options.traceparent;
+
+    if (traceparent_.empty()) {
+        if (const auto* active = common::tracing::current_trace_context(); active != nullptr && active->is_valid()) {
+            traceparent_ = active->create_child().to_traceparent();
+        }
+    }
 
     if (!request_id_.empty()) {
         context_->AddMetadata(k_metadata_request_id, request_id_);
     }
     if (!client_service_.empty()) {
         context_->AddMetadata(k_metadata_client_service, client_service_);
+    }
+    if (!traceparent_.empty()) {
+        context_->AddMetadata(k_metadata_traceparent, traceparent_);
     }
 }
 

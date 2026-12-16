@@ -21,6 +21,7 @@
 #include "http/middleware/rate_limiter_middleware.hpp"
 #include "http/middleware/request_id_middleware.hpp"
 #include "http/middleware/resource_limiter_middleware.hpp"
+#include "http/middleware/tracing_middleware.hpp"
 #include "http/proxy/auth_proxy_handler.hpp"
 #include "http/proxy/files_proxy_handler.hpp"
 #include "http/proxy/messaging_proxy_handler.hpp"
@@ -43,6 +44,7 @@
 #include "securecloud/metrics/metrics_http_server.hpp"
 #include "securecloud/metrics/metrics_registry.hpp"
 #include "securecloud/security/mtls_config.hpp"
+#include "securecloud/tracing/tracer.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -292,8 +294,23 @@ int run_service() {
     // 5. AuthenticationMiddleware: verifies Bearer token/MFA, establishes AuthenticatedContext
     // 6. RateLimiterMiddleware: token-bucket per-client/IP rate limiting & memory bounds (GW-009-T02)
     // 7. AuthorizationMiddleware: evaluates Enterprise Route Matrix, scopes, and device binding (GW-007)
+    securecloud::common::tracing::TracerConfig tracer_cfg{
+        .service_name = config.common.service_name,
+        .service_version = std::string(securecloud::common::get_version_string()),
+        .otlp_endpoint = config.common.otlp_endpoint,
+        .sample_ratio = config.common.trace_sample_ratio,
+    };
+    auto tracer = std::make_shared<securecloud::common::tracing::Tracer>(std::move(tracer_cfg));
+    tracer->start();
+    securecloud::common::tracing::Tracer::set_global_tracer(tracer);
+    if (!config.common.otlp_endpoint.empty()) {
+        std::cout << "[SecureCloud] [" << config.common.service_name << "] OpenTelemetry OTLP trace exporter active -> "
+                  << config.common.otlp_endpoint << "\n";
+    }
+
     securecloud::gateway::http::Router router;
     router.use(std::make_shared<securecloud::gateway::http::RequestIdMiddleware>());
+    router.use(std::make_shared<securecloud::gateway::http::TracingMiddleware>(tracer));
     router.use(std::make_shared<securecloud::gateway::http::LoggingMiddleware>());
     router.use(std::make_shared<securecloud::gateway::http::MetricsMiddleware>(metrics_registry));
     router.use(std::make_shared<securecloud::gateway::http::DrainMiddleware>(drain_manager));
@@ -421,6 +438,8 @@ int run_service() {
     if (metrics_server) {
         metrics_server->stop();
     }
+    tracer->shutdown();
+    securecloud::common::tracing::Tracer::set_global_tracer(nullptr);
     channel_manager.reset();
     std::cout << "[SecureCloud] [" << config.common.service_name << "] Shutting down mTLS server...\n";
     server->Shutdown();

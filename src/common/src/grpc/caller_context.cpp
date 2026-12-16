@@ -1,6 +1,7 @@
 #include "securecloud/grpc/caller_context.hpp"
 
 #include "securecloud/security/mtls_config.hpp"
+#include "securecloud/tracing/trace_context.hpp"
 
 #include <cctype>
 #include <grpc/support/time.h>
@@ -112,7 +113,18 @@ CallerContext extract_caller_context(const ::grpc::ServerContext* context) {
         result.device_id.assign(device_id);
     }
 
-    // 4. Peer SAN identity
+    // 4. W3C Trace Context (traceparent)
+    auto tp_raw = get_metadata_value(metadata, k_header_traceparent);
+    if (!tp_raw.empty()) {
+        const auto parsed = tracing::TraceContext::parse_traceparent(tp_raw);
+        if (parsed.has_value()) {
+            result.traceparent.assign(tp_raw);
+            result.trace_id = parsed->trace_id;
+            result.parent_span_id = parsed->span_id;
+        }
+    }
+
+    // 5. Peer SAN identity
     result.peer_identity = extract_peer_identity(context->auth_context().get());
 
     return result;

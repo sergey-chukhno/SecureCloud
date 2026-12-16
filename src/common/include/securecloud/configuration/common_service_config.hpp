@@ -18,7 +18,9 @@ struct CommonServiceConfig {
     std::string grpc_host{"0.0.0.0"};
     uint16_t grpc_port{0};
     std::string metrics_host{"0.0.0.0"};
-    uint16_t metrics_port{0}; // 0 = metrics HTTP exporter disabled
+    uint16_t metrics_port{0};  // 0 = metrics HTTP exporter disabled
+    std::string otlp_endpoint; // Empty = OTLP HTTP export disabled (W3C traceparent still propagated)
+    double trace_sample_ratio{1.0};
     security::SecurityCredentialsConfig tls_credentials;
     std::chrono::milliseconds shutdown_timeout{5000};
 

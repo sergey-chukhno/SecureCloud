@@ -13,12 +13,14 @@ struct CallContextOptions {
     std::chrono::milliseconds timeout{5000};
     std::string request_id;
     std::string client_service{"gateway"};
+    std::string traceparent; // Optional explicit W3C traceparent; defaults to active thread-local trace context
 };
 
 class ClientCallContext {
   public:
     static constexpr const char* k_metadata_request_id = "x-request-id";
     static constexpr const char* k_metadata_client_service = "x-client-service";
+    static constexpr const char* k_metadata_traceparent = "traceparent";
     static constexpr std::chrono::milliseconds k_default_timeout{5000};
 
     ClientCallContext();
@@ -47,6 +49,7 @@ class ClientCallContext {
 
     [[nodiscard]] const std::string& request_id() const noexcept;
     [[nodiscard]] const std::string& client_service() const noexcept;
+    [[nodiscard]] const std::string& traceparent() const noexcept { return traceparent_; }
 
   private:
     void initialize_context(const CallContextOptions& options);
@@ -56,6 +59,7 @@ class ClientCallContext {
     std::chrono::system_clock::time_point deadline_tp_{};
     std::string request_id_;
     std::string client_service_;
+    std::string traceparent_;
 };
 
 } // namespace securecloud::gateway::grpc
