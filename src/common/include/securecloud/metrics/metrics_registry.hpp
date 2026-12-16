@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cstdint>
 #include <functional>
+#include <iosfwd>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -157,6 +158,9 @@ class MetricsRegistry {
     static Labels normalize_labels(const Labels& labels);
     static std::string format_labels(const Labels& labels);
     static std::string format_double(double value);
+    static void render_family(std::ostringstream& oss, const std::string& name, const MetricFamily& family);
+    static void render_histogram(std::ostringstream& oss, const std::string& name, const Labels& labels,
+                                 const Histogram::Snapshot& snap);
 
     std::string service_name_;
     std::string version_;

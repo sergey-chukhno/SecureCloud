@@ -1,5 +1,6 @@
 #include "securecloud/metrics/metrics_http_server.hpp"
 
+#include <array>
 #include <cstring>
 #include <iostream>
 #include <sstream>
@@ -25,6 +26,17 @@
 namespace securecloud::common::metrics {
 
 namespace {
+
+constexpr int k_ms_per_second = 1000;
+constexpr int k_us_per_ms = 1000;
+constexpr int k_listen_backlog = 32;
+constexpr int k_poll_interval_ms = 50;
+constexpr size_t k_initial_request_reserve = 512;
+constexpr size_t k_read_buffer_size = 1024;
+constexpr int k_http_ok = 200;
+constexpr int k_http_bad_request = 400;
+constexpr int k_http_not_found = 404;
+constexpr int k_http_method_not_allowed = 405;
 
 #ifdef _WIN32
 using native_socket_t = SOCKET;
@@ -85,8 +97,8 @@ void close_native_socket(intptr_t fd) noexcept {
 
 void set_socket_timeout(intptr_t fd, int timeout_ms) noexcept {
     timeval tv{};
-    tv.tv_sec = timeout_ms / 1000;
-    tv.tv_usec = (timeout_ms % 1000) * 1000;
+    tv.tv_sec = timeout_ms / k_ms_per_second;
+    tv.tv_usec = (timeout_ms % k_ms_per_second) * k_us_per_ms;
     (void)::setsockopt(static_cast<int>(fd), SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
     (void)::setsockopt(static_cast<int>(fd), SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
 }
@@ -169,7 +181,7 @@ bool MetricsHttpServer::start() {
         }
         const int reuse = 1;
         (void)::setsockopt(s, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&reuse), sizeof(reuse));
-        if (::bind(s, p->ai_addr, static_cast<int>(p->ai_addrlen)) == 0 && ::listen(s, 32) == 0) {
+        if (::bind(s, p->ai_addr, static_cast<int>(p->ai_addrlen)) == 0 && ::listen(s, k_listen_backlog) == 0) {
             sock = static_cast<intptr_t>(s);
             break;
         }
@@ -181,7 +193,7 @@ bool MetricsHttpServer::start() {
         }
         const int reuse = 1;
         (void)::setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
-        if (::bind(s, p->ai_addr, p->ai_addrlen) == 0 && ::listen(s, 32) == 0) {
+        if (::bind(s, p->ai_addr, p->ai_addrlen) == 0 && ::listen(s, k_listen_backlog) == 0) {
             sock = static_cast<intptr_t>(s);
             break;
         }
@@ -234,7 +246,7 @@ void MetricsHttpServer::stop() {
 
 void MetricsHttpServer::accept_loop() {
     while (running_.load(std::memory_order_acquire)) {
-        if (!wait_readable(listen_fd_, 50)) {
+        if (!wait_readable(listen_fd_, k_poll_interval_ms)) {
             continue;
         }
         sockaddr_storage client_addr{};
@@ -245,7 +257,7 @@ void MetricsHttpServer::accept_loop() {
         if (client_sock == INVALID_SOCKET) {
             continue;
         }
-        const intptr_t client_fd = static_cast<intptr_t>(client_sock);
+        const auto client_fd = static_cast<intptr_t>(client_sock);
 #else
         socklen_t client_len = sizeof(client_addr);
         const int client_sock =
@@ -253,7 +265,7 @@ void MetricsHttpServer::accept_loop() {
         if (client_sock < 0) {
             continue;
         }
-        const intptr_t client_fd = static_cast<intptr_t>(client_sock);
+        const auto client_fd = static_cast<intptr_t>(client_sock);
 #endif
         handle_client(client_fd);
         close_native_socket(client_fd);
@@ -264,16 +276,16 @@ void MetricsHttpServer::handle_client(intptr_t client_fd) {
     set_socket_timeout(client_fd, config_.read_timeout_ms);
 
     std::string request;
-    request.reserve(512);
-    char buf[1024];
+    request.reserve(k_initial_request_reserve);
+    std::array<char, k_read_buffer_size> buf{};
 
     while (request.size() < config_.max_request_bytes) {
-        const size_t to_read = std::min(sizeof(buf), config_.max_request_bytes - request.size());
-        const ptrdiff_t n = socket_recv(client_fd, buf, to_read);
+        const size_t to_read = std::min(buf.size(), config_.max_request_bytes - request.size());
+        const ptrdiff_t n = socket_recv(client_fd, buf.data(), to_read);
         if (n <= 0) {
             break;
         }
-        request.append(buf, static_cast<size_t>(n));
+        request.append(buf.data(), static_cast<size_t>(n));
         if (request.find("\r\n\r\n") != std::string::npos || request.find("\n\n") != std::string::npos) {
             break;
         }
@@ -307,7 +319,7 @@ std::string MetricsHttpServer::build_http_response(const std::string& raw_reques
     iss >> method >> target;
 
     if (method.empty() || target.empty()) {
-        return make_http_response(400, "Bad Request", "text/plain; charset=utf-8", "Bad Request\n");
+        return make_http_response(k_http_bad_request, "Bad Request", "text/plain; charset=utf-8", "Bad Request\n");
     }
 
     // Strip query string if present
@@ -315,21 +327,21 @@ std::string MetricsHttpServer::build_http_response(const std::string& raw_reques
     const std::string path = (qpos == std::string::npos) ? target : target.substr(0, qpos);
 
     if (path != "/metrics" && path != "/healthz") {
-        return make_http_response(404, "Not Found", "text/plain; charset=utf-8", "Not Found\n");
+        return make_http_response(k_http_not_found, "Not Found", "text/plain; charset=utf-8", "Not Found\n");
     }
 
     if (method != "GET" && method != "HEAD") {
-        return make_http_response(405, "Method Not Allowed", "text/plain; charset=utf-8", "Method Not Allowed\n",
-                                  "Allow: GET, HEAD\r\n");
+        return make_http_response(k_http_method_not_allowed, "Method Not Allowed", "text/plain; charset=utf-8",
+                                  "Method Not Allowed\n", "Allow: GET, HEAD\r\n");
     }
 
     if (path == "/healthz") {
         const std::string body =
-            "{\"status\":\"ok\",\"service\":\"" + escape_label_value(registry_->service_name()) + "\"}\n";
+            std::string(R"({"status":"ok","service":")") + escape_label_value(registry_->service_name()) + "\"}\n";
         if (method == "HEAD") {
-            return make_http_response(200, "OK", "application/json", "");
+            return make_http_response(k_http_ok, "OK", "application/json", "");
         }
-        return make_http_response(200, "OK", "application/json", body);
+        return make_http_response(k_http_ok, "OK", "application/json", body);
     }
 
     const std::string payload = registry_->render_prometheus_text();
@@ -342,7 +354,7 @@ std::string MetricsHttpServer::build_http_response(const std::string& raw_reques
             << "Connection: close\r\n\r\n";
         return oss.str();
     }
-    return make_http_response(200, "OK", "text/plain; version=0.0.4; charset=utf-8", payload);
+    return make_http_response(k_http_ok, "OK", "text/plain; version=0.0.4; charset=utf-8", payload);
 }
 
 } // namespace securecloud::common::metrics

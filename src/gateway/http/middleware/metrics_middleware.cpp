@@ -8,6 +8,15 @@ namespace securecloud::gateway::http {
 
 namespace {
 
+constexpr int k_http_2xx_min = 200;
+constexpr int k_http_3xx_min = 300;
+constexpr int k_http_4xx_min = 400;
+constexpr int k_http_5xx_min = 500;
+constexpr int k_http_6xx_min = 600;
+constexpr int k_http_unauthorized = 401;
+constexpr int k_http_forbidden = 403;
+constexpr int k_http_too_many_requests = 429;
+
 class InFlightGuard {
   public:
     explicit InFlightGuard(std::shared_ptr<common::metrics::Gauge> gauge) noexcept : gauge_(std::move(gauge)) {
@@ -45,7 +54,7 @@ MetricsMiddleware::MetricsMiddleware(std::shared_ptr<common::metrics::MetricsReg
     }
 }
 
-std::string MetricsMiddleware::classify_route_group(std::string_view path) {
+std::string_view MetricsMiddleware::classify_route_group(std::string_view path) noexcept {
     if (path == "/health" || path == "/healthz" || path == "/ready" || path == "/live" ||
         path.starts_with("/health/")) {
         return "health";
@@ -68,17 +77,17 @@ std::string MetricsMiddleware::classify_route_group(std::string_view path) {
     return "other";
 }
 
-std::string MetricsMiddleware::classify_status_class(int status) {
-    if (status >= 200 && status < 300) {
+std::string_view MetricsMiddleware::classify_status_class(int status) noexcept {
+    if (status >= k_http_2xx_min && status < k_http_3xx_min) {
         return "2xx";
     }
-    if (status >= 300 && status < 400) {
+    if (status >= k_http_3xx_min && status < k_http_4xx_min) {
         return "3xx";
     }
-    if (status >= 400 && status < 500) {
+    if (status >= k_http_4xx_min && status < k_http_5xx_min) {
         return "4xx";
     }
-    if (status >= 500 && status < 600) {
+    if (status >= k_http_5xx_min && status < k_http_6xx_min) {
         return "5xx";
     }
     return "other";
@@ -96,9 +105,9 @@ void MetricsMiddleware::process(const httplib::Request& req, httplib::Response& 
     next(req, res);
 
     const double duration_sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-    const std::string route_group = classify_route_group(req.path);
+    const std::string route_group(classify_route_group(req.path));
     const std::string method = normalize_http_method(req.method);
-    const std::string status_class = classify_status_class(res.status);
+    const std::string status_class(classify_status_class(res.status));
     const std::string status_code = std::to_string(res.status);
 
     registry_
@@ -112,12 +121,12 @@ void MetricsMiddleware::process(const httplib::Request& req, httplib::Response& 
                     {{"route_group", route_group}})
         ->observe(duration_sec);
 
-    if (res.status == 429) {
+    if (res.status == k_http_too_many_requests) {
         registry_
             ->counter("securecloud_gateway_rate_limit_rejections_total",
                       "Total HTTP 429 requests rejected by Gateway rate limiters.", {{"route_group", route_group}})
             ->increment();
-    } else if (res.status == 401 || res.status == 403) {
+    } else if (res.status == k_http_unauthorized || res.status == k_http_forbidden) {
         registry_
             ->counter("securecloud_gateway_auth_rejections_total",
                       "Total HTTP 401/403 authentication or authorization rejections at the Gateway.",

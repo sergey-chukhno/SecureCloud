@@ -17,10 +17,10 @@ class MetricsMiddleware : public Middleware {
     void process(const httplib::Request& req, httplib::Response& res, const NextHandler& next) override;
 
     /// Maps an arbitrary HTTP path into a bounded, PII-free route group label.
-    [[nodiscard]] static std::string classify_route_group(std::string_view path);
+    [[nodiscard]] static std::string_view classify_route_group(std::string_view path) noexcept;
 
     /// Maps an HTTP status code to its class ("2xx", "3xx", "4xx", "5xx", or "other").
-    [[nodiscard]] static std::string classify_status_class(int status);
+    [[nodiscard]] static std::string_view classify_status_class(int status) noexcept;
 
   private:
     std::shared_ptr<common::metrics::MetricsRegistry> registry_;
