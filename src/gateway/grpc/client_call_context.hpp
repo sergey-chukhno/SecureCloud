@@ -11,9 +11,9 @@ namespace securecloud::gateway::grpc {
 
 struct CallContextOptions {
     std::chrono::milliseconds timeout{5000};
-    std::string request_id;
+    std::string request_id{};
     std::string client_service{"gateway"};
-    std::string traceparent; // Optional explicit W3C traceparent; defaults to active thread-local trace context
+    std::string traceparent{}; // Optional explicit W3C traceparent; defaults to active thread-local trace context
 };
 
 class ClientCallContext {

@@ -169,12 +169,11 @@ int run_service() {
         outbox_relay->start();
     }
 
-    securecloud::common::tracing::TracerConfig tracer_cfg{
-        .service_name = config.common.service_name,
-        .service_version = std::string(securecloud::common::get_version_string()),
-        .otlp_endpoint = config.common.otlp_endpoint,
-        .sample_ratio = config.common.trace_sample_ratio,
-    };
+    securecloud::common::tracing::TracerConfig tracer_cfg;
+    tracer_cfg.service_name = config.common.service_name;
+    tracer_cfg.service_version = std::string(securecloud::common::get_version_string());
+    tracer_cfg.otlp_endpoint = config.common.otlp_endpoint;
+    tracer_cfg.sample_ratio = config.common.trace_sample_ratio;
     auto tracer = std::make_shared<securecloud::common::tracing::Tracer>(std::move(tracer_cfg));
     tracer->start();
     securecloud::common::tracing::Tracer::set_global_tracer(tracer);

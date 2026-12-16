@@ -41,15 +41,15 @@ struct TracerConfig {
     static constexpr int k_default_flush_interval_ms = 2000;
     static constexpr int k_default_http_timeout_ms = 2000;
 
-    std::string service_name;
-    std::string service_version;
-    std::string otlp_endpoint; // e.g. "http://jaeger:4318/v1/traces"; empty = local no-op
+    std::string service_name{};
+    std::string service_version{};
+    std::string otlp_endpoint{}; // e.g. "http://jaeger:4318/v1/traces"; empty = local no-op
     double sample_ratio{1.0};
     size_t max_queue_size{k_default_max_queue_size};
     size_t max_batch_size{k_default_max_batch_size};
     int flush_interval_ms{k_default_flush_interval_ms};
     int http_timeout_ms{k_default_http_timeout_ms};
-    std::function<void(const std::string&)> export_sink; // Optional test override
+    std::function<void(const std::string&)> export_sink{}; // Optional test override
 };
 
 /// Non-blocking, fail-open OTLP/HTTP JSON span batcher and exporter.

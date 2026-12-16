@@ -137,12 +137,11 @@ bool AuditServer::start() {
         }
     }
 
-    common::tracing::TracerConfig tracer_cfg{
-        .service_name = config_.common.service_name,
-        .service_version = std::string(common::get_version_string()),
-        .otlp_endpoint = config_.common.otlp_endpoint,
-        .sample_ratio = config_.common.trace_sample_ratio,
-    };
+    common::tracing::TracerConfig tracer_cfg;
+    tracer_cfg.service_name = config_.common.service_name;
+    tracer_cfg.service_version = std::string(common::get_version_string());
+    tracer_cfg.otlp_endpoint = config_.common.otlp_endpoint;
+    tracer_cfg.sample_ratio = config_.common.trace_sample_ratio;
     tracer_ = std::make_shared<common::tracing::Tracer>(std::move(tracer_cfg));
     tracer_->start();
     common::tracing::Tracer::set_global_tracer(tracer_);
