@@ -8,6 +8,7 @@ services:
     environment:
       SECURECLOUD_GRPC_HOST: "0.0.0.0"
       SECURECLOUD_GATEWAY_GRPC_PORT: "50051"
+      SECURECLOUD_GATEWAY_METRICS_PORT: "9101"
       SECURECLOUD_GATEWAY_HTTP_HOST: "0.0.0.0"
       SECURECLOUD_GATEWAY_HTTP_PORT: "8080"
       SECURECLOUD_GATEWAY_HTTPS_PORT: "8443"
@@ -54,6 +55,7 @@ services:
       - "127.0.0.1:${GATEWAY_HTTPS_HOST_PORT:-8443}:8443"
       - "127.0.0.1:${GATEWAY_HTTP_HOST_PORT:-8080}:8080"
       - "127.0.0.1:${GATEWAY_HOST_PORT:-50051}:50051"
+      - "127.0.0.1:${GATEWAY_METRICS_HOST_PORT:-9101}:9101"
     depends_on:
       auth:
         condition: service_started
@@ -69,6 +71,7 @@ services:
     environment:
       SECURECLOUD_GRPC_HOST: "0.0.0.0"
       SECURECLOUD_AUTH_GRPC_PORT: "50052"
+      SECURECLOUD_AUTH_METRICS_PORT: "9102"
       SECURECLOUD_CA_CERT_PATH: /etc/securecloud/certs/ca.crt
       SECURECLOUD_SERVICE_CERT_PATH: /etc/securecloud/certs/service.crt
       SECURECLOUD_SERVICE_KEY_PATH: /etc/securecloud/certs/service.key
@@ -104,6 +107,7 @@ services:
       - securecloud-dev
     ports:
       - "127.0.0.1:${AUTH_HOST_PORT:-50052}:50052"
+      - "127.0.0.1:${AUTH_METRICS_HOST_PORT:-9102}:9102"
     depends_on:
       postgres:
         condition: service_healthy
@@ -117,6 +121,7 @@ services:
     environment:
       SECURECLOUD_GRPC_HOST: "0.0.0.0"
       SECURECLOUD_MESSAGING_GRPC_PORT: "50053"
+      SECURECLOUD_MESSAGING_METRICS_PORT: "9103"
       SECURECLOUD_CA_CERT_PATH: /etc/securecloud/certs/ca.crt
       SECURECLOUD_SERVICE_CERT_PATH: /etc/securecloud/certs/service.crt
       SECURECLOUD_SERVICE_KEY_PATH: /etc/securecloud/certs/service.key
@@ -159,6 +164,7 @@ services:
       - securecloud-dev
     ports:
       - "127.0.0.1:${MESSAGING_HOST_PORT:-50053}:50053"
+      - "127.0.0.1:${MESSAGING_METRICS_HOST_PORT:-9103}:9103"
     depends_on:
       scylladb:
         condition: service_healthy
@@ -172,6 +178,7 @@ services:
     environment:
       SECURECLOUD_GRPC_HOST: "0.0.0.0"
       SECURECLOUD_FILES_GRPC_PORT: "50054"
+      SECURECLOUD_FILES_METRICS_PORT: "9104"
       SECURECLOUD_CA_CERT_PATH: /etc/securecloud/certs/ca.crt
       SECURECLOUD_SERVICE_CERT_PATH: /etc/securecloud/certs/service.crt
       SECURECLOUD_SERVICE_KEY_PATH: /etc/securecloud/certs/service.key
@@ -211,6 +218,7 @@ services:
       - securecloud-dev
     ports:
       - "127.0.0.1:${FILES_HOST_PORT:-50054}:50054"
+      - "127.0.0.1:${FILES_METRICS_HOST_PORT:-9104}:9104"
     depends_on:
       postgres:
         condition: service_healthy
@@ -228,6 +236,7 @@ services:
     environment:
       SECURECLOUD_GRPC_HOST: "0.0.0.0"
       SECURECLOUD_AUDIT_GRPC_PORT: "50055"
+      SECURECLOUD_AUDIT_METRICS_PORT: "9105"
       SECURECLOUD_CA_CERT_PATH: /etc/securecloud/certs/ca.crt
       SECURECLOUD_SERVICE_CERT_PATH: /etc/securecloud/certs/service.crt
       SECURECLOUD_SERVICE_KEY_PATH: /etc/securecloud/certs/service.key
@@ -259,6 +268,7 @@ services:
       - securecloud-dev
     ports:
       - "127.0.0.1:${AUDIT_HOST_PORT:-50055}:50055"
+      - "127.0.0.1:${AUDIT_METRICS_HOST_PORT:-9105}:9105"
     depends_on:
       clickhouse:
         condition: service_healthy

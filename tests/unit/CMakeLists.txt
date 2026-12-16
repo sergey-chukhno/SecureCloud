@@ -75,6 +75,35 @@ target_link_libraries(securecloud_auth_proto_smoke_test PRIVATE
 
 gtest_discover_tests(securecloud_auth_proto_smoke_test ${SECURECLOUD_TEST_PROPERTIES})
 
+# OBS-001: Native Prometheus Metrics Registry & HTTP Exporter Tests
+add_executable(securecloud_metrics_exporter_test
+    common/metrics_exporter_test.cpp
+)
+
+target_link_libraries(securecloud_metrics_exporter_test PRIVATE
+    securecloud::common
+    securecloud::httplib
+    securecloud::compiler_flags
+    GTest::gtest_main
+)
+
+gtest_discover_tests(securecloud_metrics_exporter_test ${SECURECLOUD_TEST_PROPERTIES})
+
+# OBS-001: Gateway MetricsMiddleware Unit Tests
+add_executable(securecloud_gateway_metrics_middleware_test
+    gateway/metrics_middleware_test.cpp
+)
+
+target_link_libraries(securecloud_gateway_metrics_middleware_test PRIVATE
+    securecloud::gateway_http
+    securecloud::common
+    securecloud::httplib
+    securecloud::compiler_flags
+    GTest::gtest_main
+)
+
+gtest_discover_tests(securecloud_gateway_metrics_middleware_test ${SECURECLOUD_TEST_PROPERTIES})
+
 # Custom target to explicitly execute generated contract verification
 if(WIN32)
     # Ensure Windows runtime finds dependent DLLs from the active compiler toolchain and vcpkg

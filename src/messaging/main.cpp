@@ -1,4 +1,5 @@
 #include "audit/messaging_audit_client.hpp"
+#include "audit/messaging_audit_metrics.hpp"
 #include "audit/messaging_outbox_relay.hpp"
 #include "client/auth_crypto_directory_client.hpp"
 #include "concurrency/bounded_worker_pool.hpp"
@@ -19,6 +20,8 @@
 #include "securecloud/health/health_service_impl.hpp"
 #include "securecloud/health/health_status_manager.hpp"
 #include "securecloud/health/transport_probe.hpp"
+#include "securecloud/metrics/metrics_http_server.hpp"
+#include "securecloud/metrics/metrics_registry.hpp"
 #include "securecloud/security/mtls_config.hpp"
 #include "service/conversation_authorization_service.hpp"
 #include "service/conversation_sequence_allocator.hpp"
@@ -33,6 +36,7 @@
 #include "service/read_receipt_service.hpp"
 #include "service/recipient_device_resolution_service.hpp"
 #include "service/sync_cursor_manager.hpp"
+#include "telemetry/presence_metrics.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -228,6 +232,32 @@ int run_service() {
     health_manager.set_live(true);
     health_manager.set_ready(true);
 
+    auto metrics_registry = std::make_shared<securecloud::common::metrics::MetricsRegistry>(config.common.service_name);
+    metrics_registry->register_collector("messaging_audit", []() {
+        return securecloud::messaging::audit::MessagingAuditMetrics::instance().to_prometheus_text();
+    });
+    metrics_registry->register_collector("messaging_presence", []() {
+        return securecloud::messaging::telemetry::PresenceMetrics::instance().to_prometheus_text();
+    });
+    std::unique_ptr<securecloud::common::metrics::MetricsHttpServer> metrics_server;
+    if (config.common.metrics_port > 0) {
+        securecloud::common::metrics::MetricsHttpServerConfig metrics_cfg{
+            .bind_host = config.common.metrics_host,
+            .port = config.common.metrics_port,
+        };
+        metrics_server =
+            std::make_unique<securecloud::common::metrics::MetricsHttpServer>(metrics_registry, metrics_cfg);
+        if (metrics_server->start()) {
+            std::cout << "[SecureCloud] [" << config.common.service_name << "] Prometheus /metrics listening on "
+                      << config.common.metrics_host << ":" << metrics_server->bound_port() << "\n";
+        } else {
+            std::cerr << "[SecureCloud] [" << config.common.service_name
+                      << "] WARNING: Failed to start Prometheus /metrics server on "
+                      << config.common.metrics_listen_address() << "\n";
+            metrics_server.reset();
+        }
+    }
+
     std::cout << "[SecureCloud] [" << config.common.service_name << "] mTLS server listening strictly on "
               << server_address << " with service identity 'DNS:" << config.common.service_name << "'\n";
 
@@ -240,6 +270,7 @@ int run_service() {
     std::cout << "[SecureCloud] [" << config.common.service_name
               << "] Shutdown signal received; initiating graceful drain...\n";
     health_manager.set_shutting_down(true);
+    metrics_registry->set_up(false);
 
     const auto drain_deadline =
         std::chrono::system_clock::now() + std::chrono::milliseconds(config.shutdown_grace_period_ms);
@@ -248,6 +279,9 @@ int run_service() {
     server->Shutdown(drain_deadline);
 
     audit_relay->stop();
+    if (metrics_server) {
+        metrics_server->stop();
+    }
 
     std::cout << "[SecureCloud] [" << config.common.service_name << "] Draining bounded worker pools...\n";
     submission_pool->drain_and_stop();

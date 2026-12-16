@@ -13,6 +13,8 @@
 #include "securecloud/health/health_service_impl.hpp"
 #include "securecloud/health/health_status_manager.hpp"
 #include "securecloud/health/transport_probe.hpp"
+#include "securecloud/metrics/metrics_http_server.hpp"
+#include "securecloud/metrics/metrics_registry.hpp"
 #include "securecloud/security/mtls_config.hpp"
 
 #include <atomic>
@@ -128,6 +130,27 @@ int run_service() {
 
     auto& outbox_metrics = securecloud::files::audit::FilesOutboxMetrics::instance();
     auto& outbox_diagnostics = securecloud::files::audit::FilesOutboxDiagnostics::instance();
+    auto metrics_registry = std::make_shared<securecloud::common::metrics::MetricsRegistry>(config.common.service_name);
+    metrics_registry->register_collector("files_outbox",
+                                         [&outbox_metrics]() { return outbox_metrics.to_prometheus_text(); });
+    std::unique_ptr<securecloud::common::metrics::MetricsHttpServer> metrics_server;
+    if (config.common.metrics_port > 0) {
+        securecloud::common::metrics::MetricsHttpServerConfig metrics_cfg{
+            .bind_host = config.common.metrics_host,
+            .port = config.common.metrics_port,
+        };
+        metrics_server =
+            std::make_unique<securecloud::common::metrics::MetricsHttpServer>(metrics_registry, metrics_cfg);
+        if (metrics_server->start()) {
+            std::cout << "[SecureCloud] [" << config.common.service_name << "] Prometheus /metrics listening on "
+                      << config.common.metrics_host << ":" << metrics_server->bound_port() << "\n";
+        } else {
+            std::cerr << "[SecureCloud] [" << config.common.service_name
+                      << "] WARNING: Failed to start Prometheus /metrics server on "
+                      << config.common.metrics_listen_address() << "\n";
+            metrics_server.reset();
+        }
+    }
     std::unique_ptr<securecloud::files::audit::FilesOutboxRelay> outbox_relay;
 
     if (config.audit.outbox_relay_enabled) {
@@ -153,6 +176,7 @@ int run_service() {
     }
 
     health_manager.set_shutting_down(true);
+    metrics_registry->set_up(false);
     health_evaluator.stop();
 
     std::cout << "[SecureCloud] [" << config.common.service_name << "] Shutting down mTLS server...\n";
@@ -167,6 +191,10 @@ int run_service() {
     std::cout << "[SecureCloud] [" << config.common.service_name << "] Draining database connection pool...\n";
     db_pool->drain();
     db_pool->close();
+
+    if (metrics_server) {
+        metrics_server->stop();
+    }
 
     return 0;
 }

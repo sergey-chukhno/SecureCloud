@@ -17,11 +17,16 @@ struct CommonServiceConfig {
     std::string service_display_name;
     std::string grpc_host{"0.0.0.0"};
     uint16_t grpc_port{0};
+    std::string metrics_host{"0.0.0.0"};
+    uint16_t metrics_port{0}; // 0 = metrics HTTP exporter disabled
     security::SecurityCredentialsConfig tls_credentials;
     std::chrono::milliseconds shutdown_timeout{5000};
 
     /// Returns the combined listen address formatted as "<host>:<port>".
     [[nodiscard]] std::string listen_address() const;
+
+    /// Returns the combined metrics listen address formatted as "<metrics_host>:<metrics_port>".
+    [[nodiscard]] std::string metrics_listen_address() const;
 
     /// Loads common service configuration from the specified configuration source.
     ///
