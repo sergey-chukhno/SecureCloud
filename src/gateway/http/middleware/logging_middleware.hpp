@@ -1,8 +1,10 @@
 #pragma once
 
 #include "http/middleware/middleware.hpp"
+#include "securecloud/logging/json_logger.hpp"
 
 #include <functional>
+#include <memory>
 #include <string>
 
 namespace securecloud::gateway::http {
@@ -13,6 +15,7 @@ class LoggingMiddleware : public Middleware {
     using LogSink = std::function<void(const std::string&)>;
 
     explicit LoggingMiddleware(LogSink sink = nullptr);
+    explicit LoggingMiddleware(std::shared_ptr<common::logging::JsonLogger> logger);
 
     void process(const httplib::Request& req, httplib::Response& res, const NextHandler& next) override;
 
@@ -20,6 +23,7 @@ class LoggingMiddleware : public Middleware {
 
   private:
     LogSink sink_;
+    std::shared_ptr<common::logging::JsonLogger> logger_;
 };
 
 } // namespace securecloud::gateway::http

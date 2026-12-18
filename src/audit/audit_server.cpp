@@ -146,6 +146,16 @@ bool AuditServer::start() {
     tracer_->start();
     common::tracing::Tracer::set_global_tracer(tracer_);
 
+    common::logging::JsonLoggerConfig log_cfg;
+    log_cfg.service_name = config_.common.service_name;
+    log_cfg.min_level = common::logging::parse_log_level(config_.common.log_level);
+    log_cfg.format = common::logging::parse_log_format(config_.common.log_format);
+    logger_ = std::make_shared<common::logging::JsonLogger>(std::move(log_cfg));
+    common::logging::JsonLogger::set_global_logger(logger_);
+    logger_->info("Service started", {{"version", std::string(common::get_version_string())},
+                                      {"grpc_port", std::to_string(config_.common.grpc_port)},
+                                      {"metrics_port", std::to_string(config_.common.metrics_port)}});
+
     state_.store(ServiceState::Running, std::memory_order_release);
 
     security::SecurityEventContext start_ctx;
@@ -212,6 +222,11 @@ void AuditServer::stop() {
         tracer_->shutdown();
         common::tracing::Tracer::set_global_tracer(nullptr);
         tracer_.reset();
+    }
+    if (logger_) {
+        logger_->info("Service shutdown complete");
+        common::logging::JsonLogger::set_global_logger(nullptr);
+        logger_.reset();
     }
 
     // Phase 7: Transition state to Stopped

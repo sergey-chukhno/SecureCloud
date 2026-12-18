@@ -142,6 +142,22 @@ std::string resolve_otlp_endpoint(const ConfigurationSource& source) {
     return opt.value();
 }
 
+std::string resolve_log_level(const ConfigurationSource& source) {
+    auto opt = source.get("SECURECLOUD_LOG_LEVEL");
+    if (!opt.has_value() || opt.value().empty()) {
+        return "INFO";
+    }
+    return opt.value();
+}
+
+std::string resolve_log_format(const ConfigurationSource& source) {
+    auto opt = source.get("SECURECLOUD_LOG_FORMAT");
+    if (!opt.has_value() || opt.value().empty()) {
+        return "text";
+    }
+    return opt.value();
+}
+
 double resolve_trace_sample_ratio(const ConfigurationSource& source, ValidationResult& out_errors) {
     auto opt = source.get("SECURECLOUD_TRACE_SAMPLE_RATIO");
     if (!opt.has_value() || opt.value().empty()) {
@@ -186,6 +202,8 @@ CommonServiceConfig CommonServiceConfig::load(const ConfigurationSource& source,
     config.metrics_host = resolve_metrics_host(source, upper_service, out_errors);
     config.otlp_endpoint = resolve_otlp_endpoint(source);
     config.trace_sample_ratio = resolve_trace_sample_ratio(source, out_errors);
+    config.log_level = resolve_log_level(source);
+    config.log_format = resolve_log_format(source);
     config.tls_credentials = resolve_tls_credentials(source, out_errors);
     config.shutdown_timeout = resolve_shutdown_timeout(source, out_errors);
 

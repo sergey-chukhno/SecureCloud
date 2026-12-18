@@ -133,6 +133,34 @@ target_link_libraries(securecloud_gateway_tracing_middleware_test PRIVATE
 
 gtest_discover_tests(securecloud_gateway_tracing_middleware_test ${SECURECLOUD_TEST_PROPERTIES})
 
+# OBS-003: Structured JSON Logger Unit Tests
+add_executable(securecloud_json_logger_test
+    common/json_logger_test.cpp
+)
+
+target_link_libraries(securecloud_json_logger_test PRIVATE
+    securecloud::common
+    securecloud::compiler_flags
+    GTest::gtest_main
+)
+
+gtest_discover_tests(securecloud_json_logger_test ${SECURECLOUD_TEST_PROPERTIES})
+
+# OBS-003: Gateway Structured JSON LoggingMiddleware Unit Tests
+add_executable(securecloud_gateway_json_logging_middleware_test
+    gateway/json_logging_middleware_test.cpp
+)
+
+target_link_libraries(securecloud_gateway_json_logging_middleware_test PRIVATE
+    securecloud::gateway_http
+    securecloud::common
+    securecloud::httplib
+    securecloud::compiler_flags
+    GTest::gtest_main
+)
+
+gtest_discover_tests(securecloud_gateway_json_logging_middleware_test ${SECURECLOUD_TEST_PROPERTIES})
+
 # Custom target to explicitly execute generated contract verification
 if(WIN32)
     # Ensure Windows runtime finds dependent DLLs from the active compiler toolchain and vcpkg

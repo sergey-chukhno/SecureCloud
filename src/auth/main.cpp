@@ -31,6 +31,7 @@
 #include "securecloud/configuration/validation_error.hpp"
 #include "securecloud/health/health_service_impl.hpp"
 #include "securecloud/health/health_status_manager.hpp"
+#include "securecloud/logging/json_logger.hpp"
 #include "securecloud/metrics/metrics_http_server.hpp"
 #include "securecloud/metrics/metrics_registry.hpp"
 #include "securecloud/security/mtls_config.hpp"
@@ -244,6 +245,16 @@ int run_service() {
     tracer->start();
     securecloud::common::tracing::Tracer::set_global_tracer(tracer);
 
+    securecloud::common::logging::JsonLoggerConfig log_cfg;
+    log_cfg.service_name = config.common.service_name;
+    log_cfg.min_level = securecloud::common::logging::parse_log_level(config.common.log_level);
+    log_cfg.format = securecloud::common::logging::parse_log_format(config.common.log_format);
+    auto json_logger = std::make_shared<securecloud::common::logging::JsonLogger>(std::move(log_cfg));
+    securecloud::common::logging::JsonLogger::set_global_logger(json_logger);
+    json_logger->info("Service started", {{"version", std::string(securecloud::common::get_version_string())},
+                                          {"grpc_port", std::to_string(config.common.grpc_port)},
+                                          {"metrics_port", std::to_string(config.common.metrics_port)}});
+
     std::cout << "[SecureCloud] [" << config.common.service_name << "] mTLS server listening strictly on "
               << server_address << " with service identity 'DNS:" << config.common.service_name << "'\n";
 
@@ -284,6 +295,8 @@ int run_service() {
     }
     tracer->shutdown();
     securecloud::common::tracing::Tracer::set_global_tracer(nullptr);
+    json_logger->info("Service shutdown complete");
+    securecloud::common::logging::JsonLogger::set_global_logger(nullptr);
 
     // Step 6: Process termination with exit code 0
     std::cout << "[SecureCloud] [" << config.common.service_name << "] Graceful shutdown completed successfully.\n";

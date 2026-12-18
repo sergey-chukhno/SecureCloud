@@ -30,6 +30,7 @@ add_library(securecloud_common STATIC
     src/metrics/metrics_http_server.cpp
     src/tracing/trace_context.cpp
     src/tracing/tracer.cpp
+    src/logging/json_logger.cpp
 )
 
 
