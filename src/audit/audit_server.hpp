@@ -8,6 +8,7 @@
 #include "repository/clickhouse_client.hpp"
 #include "securecloud/health/health_service_impl.hpp"
 #include "securecloud/health/health_status_manager.hpp"
+#include "securecloud/logging/json_logger.hpp"
 #include "securecloud/metrics/metrics_http_server.hpp"
 #include "securecloud/metrics/metrics_registry.hpp"
 #include "securecloud/tracing/tracer.hpp"
@@ -86,6 +87,7 @@ class AuditServer {
     std::shared_ptr<common::metrics::MetricsRegistry> metrics_registry_;
     std::unique_ptr<common::metrics::MetricsHttpServer> metrics_server_;
     std::shared_ptr<common::tracing::Tracer> tracer_;
+    std::shared_ptr<common::logging::JsonLogger> logger_;
 };
 
 } // namespace securecloud::audit
