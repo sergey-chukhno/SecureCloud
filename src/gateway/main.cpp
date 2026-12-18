@@ -319,7 +319,7 @@ int run_service() {
                                           {"metrics_port", std::to_string(config.common.metrics_port)}});
 
     securecloud::gateway::http::Router router;
-    router.use(std::make_shared<securecloud::gateway::http::RequestIdMiddleware>());
+    // Note: RequestIdMiddleware is pre-registered at position #1 by Router's constructor.
     router.use(std::make_shared<securecloud::gateway::http::TracingMiddleware>(tracer));
     router.use(std::make_shared<securecloud::gateway::http::LoggingMiddleware>(json_logger));
     router.use(std::make_shared<securecloud::gateway::http::MetricsMiddleware>(metrics_registry));
