@@ -4,6 +4,7 @@
 #include <chrono>
 #include <httplib.h>
 #include <nlohmann/json.hpp>
+#include <utility>
 
 namespace securecloud::gateway::http {
 
@@ -52,6 +53,7 @@ bool CircuitBreaker::allow_request() {
             // Transition from Open to HalfOpen and permit probe request
             state_ = CircuitState::HalfOpen;
             half_open_probes_in_flight_ = 1;
+            half_open_probe_started_at_ = current_tp;
             return true;
         }
         // Still within Open recovery window -> fail fast at perimeter
@@ -61,6 +63,16 @@ bool CircuitBreaker::allow_request() {
     // state_ == CircuitState::HalfOpen
     if (half_open_probes_in_flight_ < config_.half_open_probe_count) {
         ++half_open_probes_in_flight_;
+        half_open_probe_started_at_ = current_tp;
+        return true;
+    }
+
+    const auto probe_elapsed =
+        std::chrono::duration_cast<std::chrono::milliseconds>(current_tp - half_open_probe_started_at_).count();
+    if (std::cmp_greater_equal(probe_elapsed, config_.recovery_timeout_ms)) {
+        // Reclaim stale/leaked HalfOpen probe slot so the breaker can never deadlock permanently.
+        half_open_probes_in_flight_ = 1;
+        half_open_probe_started_at_ = current_tp;
         return true;
     }
 
@@ -84,13 +96,19 @@ void CircuitBreaker::record_success() {
 }
 
 void CircuitBreaker::record_failure(bool is_transient_failure) {
-    if (!is_transient_failure) {
+    std::scoped_lock lock(mutex_);
+
+    if (!config_.enabled) {
         return;
     }
 
-    std::lock_guard<std::mutex> lock(mutex_);
-
-    if (!config_.enabled) {
+    if (!is_transient_failure) {
+        if (state_ == CircuitState::HalfOpen) {
+            // Non-transient downstream response proves transport reachability; close the breaker.
+            state_ = CircuitState::Closed;
+            consecutive_failures_ = 0;
+            half_open_probes_in_flight_ = 0;
+        }
         return;
     }
 

@@ -296,6 +296,52 @@ TEST(CircuitBreakerTest, HalfOpenProbeFailureImmediatelyRevertsToOpen) {
     EXPECT_TRUE(cb.allow_request());
 }
 
+TEST(CircuitBreakerTest, HalfOpenProbeRecoversOnNonTransientStatus) {
+    auto fake_now = std::chrono::steady_clock::time_point{std::chrono::seconds(100)};
+    auto clock_fn = [&fake_now]() { return fake_now; };
+
+    auto cfg = make_test_cb_config(2, 5000, 1);
+    CircuitBreaker cb("auth", cfg, clock_fn);
+
+    cb.record_status(::grpc::StatusCode::UNAVAILABLE);
+    cb.record_status(::grpc::StatusCode::UNAVAILABLE);
+    ASSERT_EQ(cb.state(), CircuitState::Open);
+
+    fake_now += std::chrono::seconds(6);
+    EXPECT_TRUE(cb.allow_request());
+
+    // Non-transient error proves downstream responded cleanly -> transitions HALF_OPEN -> CLOSED.
+    cb.record_status(::grpc::StatusCode::UNAUTHENTICATED);
+    EXPECT_EQ(cb.state(), CircuitState::Closed);
+    EXPECT_EQ(cb.consecutive_failures(), 0u);
+    EXPECT_TRUE(cb.allow_request());
+}
+
+TEST(CircuitBreakerTest, HalfOpenReclaimsLeakedProbeAfterRecoveryTimeout) {
+    auto fake_now = std::chrono::steady_clock::time_point{std::chrono::seconds(100)};
+    auto clock_fn = [&fake_now]() { return fake_now; };
+
+    auto cfg = make_test_cb_config(2, 5000, 1);
+    CircuitBreaker cb("files", cfg, clock_fn);
+
+    cb.record_status(::grpc::StatusCode::UNAVAILABLE);
+    cb.record_status(::grpc::StatusCode::UNAVAILABLE);
+    ASSERT_EQ(cb.state(), CircuitState::Open);
+
+    // Caller acquires probe slot but exits early without calling record_*().
+    fake_now += std::chrono::seconds(6);
+    EXPECT_TRUE(cb.allow_request());
+    EXPECT_FALSE(cb.allow_request());
+
+    // After recovery_timeout_ms elapses, stale probe slot is reclaimed so recovery cannot deadlock.
+    fake_now += std::chrono::seconds(5);
+    EXPECT_TRUE(cb.allow_request());
+
+    cb.record_success();
+    EXPECT_EQ(cb.state(), CircuitState::Closed);
+    EXPECT_EQ(cb.consecutive_failures(), 0u);
+}
+
 TEST(CircuitBreakerTest, DisabledBreakerAlwaysAllowsRequests) {
     GatewayCircuitBreakerConfig cfg;
     cfg.enabled = false;
