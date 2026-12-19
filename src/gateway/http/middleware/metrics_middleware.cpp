@@ -1,5 +1,6 @@
 #include "http/middleware/metrics_middleware.hpp"
 
+#include <array>
 #include <chrono>
 #include <httplib.h>
 #include <utility>
@@ -16,6 +17,11 @@ constexpr int k_http_6xx_min = 600;
 constexpr int k_http_unauthorized = 401;
 constexpr int k_http_forbidden = 403;
 constexpr int k_http_too_many_requests = 429;
+constexpr std::array<std::string_view, 6> k_security_route_groups = {
+    "auth", "users", "messaging", "files", "keys", "other",
+};
+constexpr std::array<std::string_view, 2> k_auth_rejection_statuses = {"401", "403"};
+constexpr std::array<std::string_view, 5> k_preinit_http_methods = {"GET", "POST", "PUT", "PATCH", "DELETE"};
 
 class InFlightGuard {
   public:
@@ -51,6 +57,26 @@ MetricsMiddleware::MetricsMiddleware(std::shared_ptr<common::metrics::MetricsReg
     if (registry_) {
         in_flight_ = registry_->gauge("securecloud_gateway_http_in_flight_requests",
                                       "Number of HTTP requests currently being processed by the Gateway.");
+        // Pre-initialize security rejection counters to 0 so Prometheus increase()
+        // captures the very first burst immediately after a fresh restart.
+        for (const auto route_group : k_security_route_groups) {
+            const std::string rg(route_group);
+            (void)registry_->counter("securecloud_gateway_rate_limit_rejections_total",
+                                     "Total HTTP 429 requests rejected by Gateway rate limiters.",
+                                     {{"route_group", rg}});
+            for (const auto status : k_auth_rejection_statuses) {
+                (void)registry_->counter(
+                    "securecloud_gateway_auth_rejections_total",
+                    "Total HTTP 401/403 authentication or authorization rejections at the Gateway.",
+                    {{"route_group", rg}, {"status", std::string(status)}});
+            }
+            for (const auto method : k_preinit_http_methods) {
+                (void)registry_->counter(
+                    "securecloud_gateway_http_requests_total",
+                    "Total HTTP requests handled by the SecureCloud Gateway.",
+                    {{"method", std::string(method)}, {"route_group", rg}, {"status_class", "5xx"}});
+            }
+        }
     }
 }
 

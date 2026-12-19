@@ -1,0 +1,68 @@
+# SecureCloud Prometheus Configuration (OBS-004)
+# Scrapes all 5 C++20 microservices on their dedicated internal /metrics ports (9101-9105)
+# and routes firing SRE, Active Attack Detection, and Compliance alerts to Alertmanager.
+
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+  external_labels:
+    cluster: securecloud
+    environment: dev
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets:
+            - alertmanager:9093
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+        labels:
+          service: prometheus
+
+  - job_name: alertmanager
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["alertmanager:9093"]
+        labels:
+          service: alertmanager
+
+  - job_name: securecloud-gateway
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["gateway:9101"]
+        labels:
+          service: gateway
+
+  - job_name: securecloud-auth
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["auth:9102"]
+        labels:
+          service: auth
+
+  - job_name: securecloud-messaging
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["messaging:9103"]
+        labels:
+          service: messaging
+
+  - job_name: securecloud-files
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["files:9104"]
+        labels:
+          service: files
+
+  - job_name: securecloud-audit
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["audit:9105"]
+        labels:
+          service: audit

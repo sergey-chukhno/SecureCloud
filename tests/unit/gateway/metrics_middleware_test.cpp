@@ -61,5 +61,25 @@ TEST(MetricsMiddlewareTest, RecordsGoldenSignalsAndSecurityRejectionsWithoutPii)
     EXPECT_EQ(out.find("secret-file-id-12345"), std::string::npos);
 }
 
+TEST(MetricsMiddlewareTest, PreInitializesSecurityCountersToZeroAtStartup) {
+    auto registry = std::make_shared<common::metrics::MetricsRegistry>("gateway", "1.1.0");
+    MetricsMiddleware middleware(registry);
+    (void)middleware;
+
+    const std::string out = registry->render_prometheus_text();
+    EXPECT_NE(out.find("securecloud_gateway_auth_rejections_total{route_group=\"auth\",status=\"401\"} 0"),
+              std::string::npos);
+    EXPECT_NE(out.find("securecloud_gateway_rate_limit_rejections_total{route_group=\"auth\"} 0"), std::string::npos);
+    EXPECT_NE(out.find("securecloud_gateway_auth_rejections_total{route_group=\"other\",status=\"401\"} 0"),
+              std::string::npos);
+    EXPECT_NE(out.find("securecloud_gateway_rate_limit_rejections_total{route_group=\"other\"} 0"), std::string::npos);
+    EXPECT_NE(out.find("securecloud_gateway_http_requests_total{method=\"GET\",route_group=\"users\",status_class="
+                       "\"5xx\"} 0"),
+              std::string::npos);
+    EXPECT_NE(out.find("securecloud_gateway_http_requests_total{method=\"POST\",route_group=\"auth\",status_class="
+                       "\"5xx\"} 0"),
+              std::string::npos);
+}
+
 } // namespace
 } // namespace securecloud::gateway::http::test

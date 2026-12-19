@@ -1,0 +1,16 @@
+# SecureCloud Grafana Dashboard Provider (OBS-004)
+# Automatically loads all SecureCloud JSON dashboards from disk on startup.
+
+apiVersion: 1
+
+providers:
+  - name: SecureCloud
+    orgId: 1
+    folder: SecureCloud
+    type: file
+    disableDeletion: false
+    updateIntervalSeconds: 30
+    allowUiUpdates: false
+    options:
+      path: /var/lib/grafana/dashboards
+      foldersFromFilesStructure: false

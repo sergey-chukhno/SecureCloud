@@ -1,0 +1,211 @@
+# SecureCloud Prometheus Alerting Rules (OBS-004)
+# Covers SRE Golden Signals, Active Attack Detection, and Immutable Audit Pipeline Integrity.
+
+groups:
+  - name: securecloud-availability-and-sre
+    interval: 10s
+    rules:
+      - alert: SecureCloudServiceDown
+        expr: up{job=~"securecloud-.*"} == 0 or securecloud_service_up == 0
+        for: 30s
+        labels:
+          severity: critical
+          category: sre
+        annotations:
+          summary: "SecureCloud microservice {{ $labels.service }} is DOWN"
+          description: "Target {{ $labels.instance }} (service={{ $labels.service }}) has been unreachable or draining for >30s."
+
+      - alert: GatewayHigh5xxErrorRate
+        expr: |
+          (
+            sum(rate(securecloud_gateway_http_requests_total{status_class="5xx"}[2m]))
+            /
+            clamp_min(sum(rate(securecloud_gateway_http_requests_total[2m])), 0.001)
+          ) > 0.01
+          and sum(increase(securecloud_gateway_http_requests_total{status_class="5xx"}[2m])) >= 3
+        for: 1m
+        labels:
+          severity: critical
+          category: sre
+          service: gateway
+        annotations:
+          summary: "Gateway 5xx error ratio exceeds 1%"
+          description: "Gateway 5xx ratio is {{ $value | humanizePercentage }} over the last 2m. Inspect downstream gRPC services and Loki logs."
+
+      - alert: GatewayHighP99Latency
+        expr: |
+          histogram_quantile(
+            0.99,
+            sum by (le, route_group) (rate(securecloud_gateway_http_request_duration_seconds_bucket[5m]))
+          ) > 0.5
+        for: 2m
+        labels:
+          severity: warning
+          category: sre
+          service: gateway
+        annotations:
+          summary: "Gateway p99 latency > 500ms on route_group={{ $labels.route_group }}"
+          description: "Observed p99 latency of {{ $value | humanizeDuration }} on route_group={{ $labels.route_group }} for >2m."
+
+      - alert: GatewayHighInFlightSaturation
+        expr: securecloud_gateway_http_in_flight_requests > 200
+        for: 1m
+        labels:
+          severity: warning
+          category: sre
+          service: gateway
+        annotations:
+          summary: "Gateway in-flight request saturation ({{ $value }} concurrent)"
+          description: "Gateway concurrent in-flight HTTP requests exceeded 200 for >1m. Check bulkhead limits and backend latency."
+
+      - alert: AlertmanagerNotificationFailures
+        expr: |
+          up{job="alertmanager"} == 0
+          or sum by (integration) (increase(alertmanager_notifications_failed_total[5m])) > 0
+        for: 1m
+        labels:
+          severity: critical
+          category: sre
+          service: alertmanager
+        annotations:
+          summary: "Alertmanager is down or failing to deliver notifications"
+          description: "Alertmanager scrape is down or failed to deliver alerts (value={{ $value | printf \"%.0f\" }}) over the last 5m. Check webhook/Telegram/SMTP credentials and network egress."
+
+  - name: securecloud-active-attack-detection
+    interval: 10s
+    rules:
+      - alert: ActiveAuthBruteForceAttack
+        expr: sum(increase(securecloud_gateway_auth_rejections_total{route_group="auth",status="401"}[2m])) >= 10
+        for: 15s
+        labels:
+          severity: critical
+          category: security
+          service: gateway
+        annotations:
+          summary: "Active authentication brute-force / credential-stuffing spike detected"
+          description: "Gateway rejected {{ $value | printf \"%.0f\" }} unauthorized auth requests (HTTP 401) in the last 2m. Inspect Loki logs and ClickHouse audit_events."
+
+      - alert: GatewayRateLimitFlood
+        expr: sum by (route_group) (increase(securecloud_gateway_rate_limit_rejections_total[2m])) >= 5
+        for: 15s
+        labels:
+          severity: warning
+          category: security
+          service: gateway
+        annotations:
+          summary: "HTTP 429 rate-limit flood on route_group={{ $labels.route_group }}"
+          description: "Gateway rate limiter rejected {{ $value | printf \"%.0f\" }} burst requests on route_group={{ $labels.route_group }} in the last 2m."
+
+      - alert: UnauthorizedAccessProbing
+        expr: |
+          sum by (route_group) (
+            increase(securecloud_gateway_auth_rejections_total{status=~"401|403",route_group!="auth"}[5m])
+          ) >= 10
+          or
+          sum by (route_group) (
+            increase(securecloud_gateway_auth_rejections_total{status="403",route_group="auth"}[5m])
+          ) >= 10
+        for: 30s
+        labels:
+          severity: warning
+          category: security
+          service: gateway
+        annotations:
+          summary: "Repeated unauthorized/forbidden probing on route_group={{ $labels.route_group }}"
+          description: "Gateway observed {{ $value | printf \"%.0f\" }} HTTP 401/403 access denials on route_group={{ $labels.route_group }} in 5m."
+
+      - alert: AuditIntegrityOrSpoofingDetected
+        expr: |
+          sum(increase(audit_rejected_events_total{reason=~"unauthenticated|producer_mismatch|sensitive_data"}[5m])) > 0
+          or increase(audit_dedup_payload_conflicts_total[5m]) > 0
+        for: 0m
+        labels:
+          severity: critical
+          category: security
+          service: audit
+        annotations:
+          summary: "CRITICAL: Zero-trust audit spoofing, tampering, or secret-leak rejection detected"
+          description: "Audit service rejected unauthorized, spoofed, sensitive-data, or conflicting-payload events ({{ $value | printf \"%.0f\" }} in 5m). Investigate immediately."
+
+  - name: securecloud-audit-and-compliance-pipeline
+    interval: 15s
+    rules:
+      - alert: AuditClickHouseUnavailable
+        expr: audit_clickhouse_available == 0
+        for: 30s
+        labels:
+          severity: critical
+          category: compliance
+          service: audit
+        annotations:
+          summary: "ClickHouse audit ledger is unavailable"
+          description: "Audit service reports audit_clickhouse_available=0 for >30s. Events are buffering in producer outboxes/spools."
+
+      - alert: AuditQueueSaturationDrops
+        expr: sum(increase(audit_queue_saturated_drops_total[5m])) > 0
+        for: 0m
+        labels:
+          severity: critical
+          category: compliance
+          service: audit
+        annotations:
+          summary: "Audit ingestion queue saturated and dropping events"
+          description: "Audit service dropped {{ $value | printf \"%.0f\" }} events due to queue saturation in the last 5m."
+
+      - alert: AuditEventsLostOrQuarantined
+        expr: |
+          sum(increase(gateway_audit_events_lost_total[5m])) > 0
+          or sum(increase(gateway_audit_events_quarantined_total[5m])) > 0
+          or increase(gateway_audit_spool_torn_records_total[5m]) > 0
+          or sum(increase(auth_outbox_quarantined_total[5m])) > 0
+          or sum(increase(files_outbox_quarantined_total[5m])) > 0
+          or sum(increase(messaging_audit_events_quarantined_total[5m])) > 0
+        for: 0m
+        labels:
+          severity: warning
+          category: compliance
+        annotations:
+          summary: "Audit events quarantined or lost in producer pipeline"
+          description: "One or more producers reported quarantined, torn-spool, or lost audit events ({{ $value | printf \"%.0f\" }} in 5m). Check producer outbox tables and ClickHouse health."
+
+      - alert: AuditOutboxBacklogGrowing
+        expr: |
+          sum(gateway_audit_pending_events) > 500
+          or auth_outbox_pending_events > 500
+          or files_outbox_pending_events > 500
+          or sum(messaging_audit_outbox_backlog_gauge) > 500
+          or gateway_audit_oldest_pending_age_seconds > 300
+          or auth_outbox_oldest_pending_age_seconds > 300
+          or files_outbox_oldest_pending_age_seconds > 300
+        for: 3m
+        labels:
+          severity: warning
+          category: compliance
+        annotations:
+          summary: "Audit outbox backlog exceeded 500 pending events or oldest event >5m"
+          description: "Pending audit outbox count or oldest pending event age exceeded threshold ({{ $value | printf \"%.0f\" }}) for >3m. Audit service or ClickHouse may be degraded."
+
+      - alert: GatewayAuditCircuitBreakerOpen
+        expr: gateway_audit_circuit_state == 2
+        for: 30s
+        labels:
+          severity: critical
+          category: compliance
+          service: gateway
+        annotations:
+          summary: "Gateway audit delivery circuit breaker is OPEN"
+          description: "Gateway audit delivery circuit breaker has been OPEN (state=2) for >30s; audit events are not flushing to the Audit service. Inspect Gateway-to-Audit mTLS and Audit service health."
+
+      - alert: AuditClickHouseWriteErrors
+        expr: |
+          sum(increase(audit_clickhouse_insert_operations_total{outcome=~"failure|timeout"}[5m])) > 0
+          or increase(audit_clickhouse_bulkhead_rejections_total[5m]) > 0
+          or increase(audit_persistence_ambiguous_outcomes_total[5m]) > 0
+        for: 0m
+        labels:
+          severity: warning
+          category: compliance
+          service: audit
+        annotations:
+          summary: "Intermittent ClickHouse audit write failures, bulkhead rejections, or ambiguous persistence"
+          description: "Audit service reported {{ $value | printf \"%.0f\" }} ClickHouse insert failures/timeouts, bulkhead rejections, or ambiguous persistence outcomes in the last 5m."
