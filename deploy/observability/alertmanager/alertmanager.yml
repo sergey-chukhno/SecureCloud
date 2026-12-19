@@ -1,0 +1,42 @@
+# SecureCloud Alertmanager Configuration (OBS-004)
+# Default secret-free configuration supporting local inspection in the Alertmanager UI (:9093).
+# Use deploy/observability/alertmanager/entrypoint.sh environment variables to
+# enable live Webhook (e.g. https://play.svix.com), Telegram Bot, and/or Email SMTP delivery.
+
+global:
+  resolve_timeout: 5m
+
+route:
+  group_by: ["alertname", "service", "category"]
+  group_wait: 10s
+  group_interval: 30s
+  repeat_interval: 1h
+  receiver: default-webhook
+  routes:
+    - matchers:
+        - category = "security"
+        - severity = "critical"
+      receiver: security-critical
+      group_wait: 5s
+      repeat_interval: 15m
+    - matchers:
+        - severity = "critical"
+      receiver: sre-critical
+      group_wait: 10s
+      repeat_interval: 30m
+    - matchers:
+        - severity = "warning"
+      receiver: warnings
+
+inhibit_rules:
+  - source_matchers:
+      - alertname = "SecureCloudServiceDown"
+    target_matchers:
+      - severity = "warning"
+    equal: ["service"]
+
+receivers:
+  - name: default-webhook
+  - name: security-critical
+  - name: sre-critical
+  - name: warnings
