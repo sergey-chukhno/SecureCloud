@@ -797,8 +797,14 @@ void FilesProxyHandler::handle_streaming_download(const httplib::Request& req, h
 
         auto meta_result = files_client_->get_file_metadata(meta_req, meta_ctx);
         if (meta_result.has_error()) {
+            if (circuit_breaker_) {
+                circuit_breaker_->record_status(meta_result.error().grpc_code);
+            }
             write_grpc_error(res, meta_result.error(), request_id);
             return;
+        }
+        if (circuit_breaker_) {
+            circuit_breaker_->record_success();
         }
         meta = meta_result.value();
     }

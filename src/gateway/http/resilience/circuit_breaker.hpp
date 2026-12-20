@@ -114,6 +114,7 @@ class CircuitBreaker {
     uint32_t consecutive_failures_{0};
     uint32_t half_open_probes_in_flight_{0};
     std::chrono::steady_clock::time_point open_time_{};
+    std::chrono::steady_clock::time_point half_open_probe_started_at_{};
 };
 
 /**

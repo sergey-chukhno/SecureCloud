@@ -77,8 +77,20 @@ void AuditDeliveryDispatcher::worker_loop() {
 
 void AuditDeliveryDispatcher::update_circuit_state_metrics() {
     if (metrics_ && circuit_breaker_) {
-        // Assume CB provides an enum/state: 0=Closed, 1=HalfOpen, 2=Open
-        metrics_->set_circuit_state(circuit_breaker_->allow_request() ? 0 : 2);
+        constexpr uint8_t k_circuit_closed = 0;
+        constexpr uint8_t k_circuit_half_open = 1;
+        constexpr uint8_t k_circuit_open = 2;
+        switch (circuit_breaker_->state()) {
+        case securecloud::gateway::http::CircuitState::Closed:
+            metrics_->set_circuit_state(k_circuit_closed);
+            break;
+        case securecloud::gateway::http::CircuitState::HalfOpen:
+            metrics_->set_circuit_state(k_circuit_half_open);
+            break;
+        case securecloud::gateway::http::CircuitState::Open:
+            metrics_->set_circuit_state(k_circuit_open);
+            break;
+        }
     }
 }
 
@@ -110,7 +122,7 @@ bool AuditDeliveryDispatcher::process_next_batch() {
 
     if (circuit_breaker_ && !circuit_breaker_->allow_request()) {
         pending_store_->release(valid_ids);
-        return true;
+        return false;
     }
 
     securecloud::gateway::grpc::ClientCallContext ctx(std::chrono::milliseconds(config_.audit_timeout_ms));
