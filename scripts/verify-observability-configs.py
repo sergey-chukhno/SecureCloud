@@ -135,9 +135,19 @@ def validate_compose_overlay(errors: list[str]) -> None:
     compose_text = check_file_exists(COMPOSE_OBS, errors)
     if not compose_text:
         return
-    for svc in ("prometheus:", "alertmanager:", "grafana:", "jaeger:", "loki:", "promtail:"):
+    for svc in ("prometheus:", "alertmanager:", "grafana:", "jaeger:", "loki:", "promtail:", "soc-bff:", "soc-dashboard:"):
         if svc not in compose_text:
             errors.append(f"docker-compose.observability.yml missing service: {svc}")
+
+    # Verify soc-bff has NO host port binding (internal-only API proxy)
+    bff_match = re.search(r"(?ms)^  soc-bff:\n(.*?)(?=^  \S|\Z)", compose_text)
+    if bff_match and re.search(r"^\s*ports:", bff_match.group(1), re.MULTILINE):
+        errors.append("docker-compose.observability.yml: soc-bff must NOT publish host ports")
+
+    # Verify soc-dashboard binds strictly to 127.0.0.1 loopback
+    dash_match = re.search(r"(?ms)^  soc-dashboard:\n(.*?)(?=^  \S|\Z)", compose_text)
+    if dash_match and '127.0.0.1:' not in dash_match.group(1):
+        errors.append("docker-compose.observability.yml: soc-dashboard must bind strictly to 127.0.0.1")
 
     # Verify every 'type: bind' volume entry sets 'create_host_path: false' (colon-safe on macOS)
     lines = compose_text.splitlines()
@@ -153,12 +163,24 @@ def validate_loki_promtail(errors: list[str]) -> None:
     check_file_exists(OBS_DIR / "promtail" / "promtail-config.yml", errors)
 
 
+def validate_soc_hud(errors: list[str]) -> None:
+    check_file_exists(ROOT / "soc-bff" / "Dockerfile", errors)
+    check_file_exists(ROOT / "soc-bff" / "package.json", errors)
+    check_file_exists(ROOT / "soc-dashboard" / "Dockerfile", errors)
+    nginx_text = check_file_exists(ROOT / "soc-dashboard" / "nginx.conf", errors)
+    if nginx_text and "Content-Security-Policy" not in nginx_text:
+        errors.append("soc-dashboard/nginx.conf missing Content-Security-Policy header")
+    if nginx_text and 'X-Frame-Options "DENY"' not in nginx_text:
+        errors.append("soc-dashboard/nginx.conf missing X-Frame-Options DENY header")
+
+
 def main() -> int:
     errors: list[str] = []
     validate_prometheus(errors)
     validate_alertmanager(errors)
     validate_grafana(errors)
     validate_loki_promtail(errors)
+    validate_soc_hud(errors)
     validate_compose_overlay(errors)
 
     if errors:
@@ -173,6 +195,7 @@ def main() -> int:
     print("  - Alertmanager receivers:    4/4 + multi-channel env entrypoint")
     print(f"  - Grafana dashboards:        {len(EXPECTED_DASHBOARDS)}/2 valid JSON + 3 datasources (Loki->Jaeger linked)")
     print("  - Compose bind mounts:       all include create_host_path: false")
+    print("  - SOC Super-Admin HUD:       soc-bff (internal) + soc-dashboard (127.0.0.1:8090, CSP)")
     return 0
 
 

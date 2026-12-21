@@ -36,3 +36,8 @@ docs/pull_requests/
 # Python cache
 __pycache__/
 *.py[cod]
+
+# Node / SOC Dashboard & BFF artifacts
+node_modules/
+soc-bff/dist/
+soc-dashboard/dist/

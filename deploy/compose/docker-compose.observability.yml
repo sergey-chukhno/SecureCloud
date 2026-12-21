@@ -4,7 +4,8 @@
 #                  -f deploy/compose/docker-compose.observability.yml up -d
 #
 # Local UI endpoints (bound strictly to 127.0.0.1):
-#   - Grafana Dashboards: http://127.0.0.1:3000  (admin / securecloud_dev_admin)
+#   - SOC Super-Admin HUD: http://127.0.0.1:8090  (soc-admin / securecloud_soc_dev_admin)
+#   - Grafana Dashboards:  http://127.0.0.1:3000  (admin / securecloud_dev_admin)
 #   - Prometheus:         http://127.0.0.1:9090
 #   - Alertmanager:       http://127.0.0.1:9093
 #   - Jaeger Tracing UI:  http://127.0.0.1:16686
@@ -193,6 +194,59 @@ services:
     depends_on:
       loki:
         condition: service_healthy
+
+  soc-bff:
+    build:
+      context: ../../soc-bff
+      dockerfile: Dockerfile
+    environment:
+      PORT: "8091"
+      SOC_ADMIN_USERNAME: ${SOC_ADMIN_USERNAME:-soc-admin}
+      SOC_ADMIN_PASSWORD: ${SOC_ADMIN_PASSWORD:-securecloud_soc_dev_admin}
+      SOC_SESSION_SECRET: ${SOC_SESSION_SECRET:-}
+      SOC_COOKIE_SECURE: ${SOC_COOKIE_SECURE:-false}
+      PROMETHEUS_URL: http://prometheus:9090
+      ALERTMANAGER_URL: http://alertmanager:9093
+      LOKI_URL: http://loki:3100
+      CLICKHOUSE_URL: http://clickhouse:8123
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-audit_user}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-audit_dev_db_secret}
+      CLICKHOUSE_DATABASE: ${CLICKHOUSE_DATABASE:-securecloud_audit}
+      JAEGER_PUBLIC_URL: ${JAEGER_PUBLIC_URL:-http://127.0.0.1:16686}
+      GRAFANA_PUBLIC_URL: ${GRAFANA_PUBLIC_URL:-http://127.0.0.1:3000}
+    networks:
+      - securecloud-dev
+    depends_on:
+      prometheus:
+        condition: service_healthy
+      alertmanager:
+        condition: service_healthy
+      loki:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:8091/api/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  soc-dashboard:
+    build:
+      context: ../../soc-dashboard
+      dockerfile: Dockerfile
+    networks:
+      - securecloud-dev
+    ports:
+      - "127.0.0.1:${SOC_DASHBOARD_HOST_PORT:-8090}:8080"
+    depends_on:
+      soc-bff:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:8080/ || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
 
   gateway:
     environment:

@@ -1,0 +1,159 @@
+/* SecureCloud Tactical HUD Design System Tokens (OBS-005)
+ * Inspired by Evangelion-style industrial CRT tactical interfaces (ff.bio/ui/evangelion aesthetic).
+ * Strictly zero anime IP — 100% SecureCloud Zero-Trust SOC terminology.
+ */
+
+:root {
+  /* Core CRT Void & Surface Hierarchy */
+  --hud-bg-void: #050507;
+  --hud-bg-panel: #0b0d12;
+  --hud-bg-panel-elevated: #11151d;
+  --hud-bg-panel-hover: #171c27;
+  --hud-border: #1f2533;
+  --hud-border-strong: #313a4f;
+
+  /* Tactical Signal Palette */
+  --hud-orange: #ff6a00;
+  --hud-orange-dim: rgba(255, 106, 0, 0.22);
+  --hud-green: #00ff66;
+  --hud-green-dim: rgba(0, 255, 102, 0.16);
+  --hud-amber: #f5c542;
+  --hud-amber-dim: rgba(245, 197, 66, 0.18);
+  --hud-crimson: #ff1e27;
+  --hud-crimson-dim: rgba(255, 30, 39, 0.2);
+  --hud-cyan: #38bdf8;
+  --hud-cyan-dim: rgba(56, 189, 248, 0.16);
+
+  /* Text Hierarchy */
+  --hud-text-primary: #e8ecf4;
+  --hud-text-secondary: #9aa4b8;
+  --hud-text-muted: #5f6b82;
+
+  /* Typography */
+  --hud-font-display: "Barlow Condensed", "DIN Condensed", "Arial Narrow", system-ui, sans-serif;
+  --hud-font-mono: "JetBrains Mono", "SF Mono", "Menlo", "Consolas", ui-monospace, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+  margin: 0;
+  background-color: var(--hud-bg-void);
+  color: var(--hud-text-primary);
+  font-family: var(--hud-font-mono);
+  -webkit-font-smoothing: antialiased;
+}
+
+.hud-display {
+  font-family: var(--hud-font-display);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.hud-mono {
+  font-family: var(--hud-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-chamfer {
+  clip-path: polygon(
+    12px 0%,
+    100% 0%,
+    100% calc(100% - 12px),
+    calc(100% - 12px) 100%,
+    0% 100%,
+    0% 12px
+  );
+}
+
+.hud-chamfer-sm {
+  clip-path: polygon(
+    7px 0%,
+    100% 0%,
+    100% calc(100% - 7px),
+    calc(100% - 7px) 100%,
+    0% 100%,
+    0% 7px
+  );
+}
+
+.hud-grid-bg {
+  background-image:
+    linear-gradient(rgba(255, 106, 0, 0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 106, 0, 0.03) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
+.hud-scanlines {
+  background: repeating-linear-gradient(
+    to bottom,
+    transparent 0px,
+    transparent 2px,
+    rgba(0, 0, 0, 0.22) 3px
+  );
+}
+
+.hud-hazard-crimson {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(255, 30, 39, 0.34) 0px,
+    rgba(255, 30, 39, 0.34) 10px,
+    rgba(10, 5, 7, 0.92) 10px,
+    rgba(10, 5, 7, 0.92) 20px
+  );
+}
+
+.hud-hazard-amber {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(245, 197, 66, 0.32) 0px,
+    rgba(245, 197, 66, 0.32) 10px,
+    rgba(12, 10, 5, 0.92) 10px,
+    rgba(12, 10, 5, 0.92) 20px
+  );
+}
+
+@keyframes hud-pulse-crimson {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(255, 30, 39, 0.35);
+    border-color: rgba(255, 30, 39, 0.85);
+  }
+  50% {
+    box-shadow: 0 0 22px 2px rgba(255, 30, 39, 0.45);
+    border-color: rgba(255, 106, 0, 0.9);
+  }
+}
+
+.hud-alert-pulse {
+  animation: hud-pulse-crimson 1.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hud-scanlines {
+    display: none;
+  }
+  .hud-alert-pulse {
+    animation: none;
+  }
+}
+
+/* Custom dark scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: var(--hud-bg-void);
+}
+::-webkit-scrollbar-thumb {
+  background: var(--hud-border-strong);
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--hud-orange);
+}

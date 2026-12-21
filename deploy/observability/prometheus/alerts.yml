@@ -72,11 +72,11 @@ groups:
           description: "Alertmanager scrape is down or failed to deliver alerts (value={{ $value | printf \"%.0f\" }}) over the last 5m. Check webhook/Telegram/SMTP credentials and network egress."
 
   - name: securecloud-active-attack-detection
-    interval: 10s
+    interval: 5s
     rules:
       - alert: ActiveAuthBruteForceAttack
         expr: sum(increase(securecloud_gateway_auth_rejections_total{route_group="auth",status="401"}[2m])) >= 10
-        for: 15s
+        for: 0m
         labels:
           severity: critical
           category: security
@@ -87,7 +87,7 @@ groups:
 
       - alert: GatewayRateLimitFlood
         expr: sum by (route_group) (increase(securecloud_gateway_rate_limit_rejections_total[2m])) >= 5
-        for: 15s
+        for: 0m
         labels:
           severity: warning
           category: security
