@@ -28,6 +28,7 @@ jobs:
       client: ${{ steps.filter.outputs.client }}
       common_or_proto: ${{ steps.filter.outputs.common_or_proto }}
       cpp_any: ${{ steps.filter.outputs.cpp_any }}
+      observability_soc: ${{ steps.filter.outputs.observability_soc }}
       ci_config: ${{ steps.filter.outputs.ci_config }}
     steps:
       - name: Checkout repository
@@ -70,8 +71,17 @@ jobs:
               - 'cmake/**'
               - 'CMakeLists.txt'
               - 'CMakePresets.json'
+            observability_soc:
+              - 'deploy/observability/**'
+              - 'deploy/compose/docker-compose.observability.yml'
+              - 'soc-bff/**'
+              - 'soc-dashboard/**'
+              - 'scripts/verify-observability-configs.py'
+              - 'scripts/run-observability-load-chaos-gate.py'
+              - 'scripts/test_observability_load_chaos_gate.py'
             ci_config:
               - '.github/workflows/ci.yml'
+              - '.github/workflows/security-nightly.yml'
 
   # ============================================================================
   # 2. DevSecOps Security Scans (Runs on EVERY PR, including docs — < 30s)
@@ -107,6 +117,45 @@ jobs:
         if: always() && hashFiles('trivy-results.sarif') != ''
         with:
           sarif_file: trivy-results.sarif
+
+  # ============================================================================
+  # 2b. Observability Configs, Gate Unit Tests & SOC Super-Admin HUD (OBS-006)
+  # ============================================================================
+  observability-and-soc:
+    name: Observability & SOC HUD (Configs, Gate Tests, BFF, Dashboard)
+    needs: changes
+    if: github.event_name == 'push' || needs.changes.outputs.observability_soc == 'true' || needs.changes.outputs.ci_config == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Validate Observability & SOC Configs
+        run: python3 scripts/verify-observability-configs.py
+
+      - name: Run Offline Load & Chaos Gate Unit Tests
+        run: python3 -m unittest discover -s scripts -p "test_observability_*.py" -v
+
+      - name: Verify soc-bff (Typecheck, Vitest, Build)
+        working-directory: soc-bff
+        run: |
+          npm ci --no-audit --no-fund
+          npm run typecheck
+          npm test
+          npm run build
+
+      - name: Verify soc-dashboard (Typecheck, Vitest, Build)
+        working-directory: soc-dashboard
+        run: |
+          npm ci --no-audit --no-fund
+          npm run typecheck
+          npm test
+          npm run build
 
   # ============================================================================
   # 3. Canonical Quality Gates (macOS arm64 — Formatting, Clang-Tidy, Contracts)
