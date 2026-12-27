@@ -1,0 +1,67 @@
+# SecureCloud VPS Host & Container Saturation Alerting Rules (OBS-007)
+# Loaded alongside alerts.yml when running the hardened VPS Compose overlay.
+
+groups:
+  - name: securecloud-vps-host-and-container-saturation
+    interval: 15s
+    rules:
+      - alert: HostHighCpuSaturation
+        expr: 100 - (avg(rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 85
+        for: 5m
+        labels:
+          severity: warning
+          category: infrastructure
+          service: host
+        annotations:
+          summary: "VPS host CPU utilization above 85%"
+          description: "Average VPS CPU usage has been {{ $value | printf \"%.1f\" }}% for >5m. Inspect container CPU throttling and potential L4/application flood."
+
+      - alert: HostLowMemoryAvailable
+        expr: (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) < 0.15
+        for: 5m
+        labels:
+          severity: critical
+          category: infrastructure
+          service: host
+        annotations:
+          summary: "VPS host available memory below 15%"
+          description: "Only {{ $value | humanizePercentage }} of host RAM remains available for >5m. Risk of kernel OOM-killer terminating datastores or microservices."
+
+      - alert: HostDiskSpaceCritical
+        expr: (node_filesystem_avail_bytes{mountpoint="/",fstype!="tmpfs"} / node_filesystem_size_bytes{mountpoint="/",fstype!="tmpfs"}) < 0.15
+        for: 5m
+        labels:
+          severity: critical
+          category: infrastructure
+          service: host
+        annotations:
+          summary: "VPS root filesystem free space below 15%"
+          description: "Root filesystem free space is {{ $value | humanizePercentage }} for >5m. Prune unused Docker images/logs or rotate ClickHouse/Loki retention immediately."
+
+      - alert: ContainerMemoryLimitNearOOM
+        expr: |
+          (
+            container_memory_working_set_bytes{name=~"securecloud.*"}
+            /
+            container_spec_memory_limit_bytes{name=~"securecloud.*"}
+          ) > 0.85
+          and container_spec_memory_limit_bytes{name=~"securecloud.*"} > 0
+        for: 3m
+        labels:
+          severity: warning
+          category: infrastructure
+          service: containers
+        annotations:
+          summary: "Container {{ $labels.name }} near memory limit (>85%)"
+          description: "Container {{ $labels.name }} is using {{ $value | humanizePercentage }} of its cgroup memory limit for >3m."
+
+      - alert: ContainerRestartLoop
+        expr: changes(container_start_time_seconds{name=~"securecloud.*"}[15m]) >= 2
+        for: 0m
+        labels:
+          severity: critical
+          category: infrastructure
+          service: containers
+        annotations:
+          summary: "Container {{ $labels.name }} is restart-looping"
+          description: "Container {{ $labels.name }} restarted {{ $value | printf \"%.0f\" }} times in the last 15m. Inspect container logs and exit codes."

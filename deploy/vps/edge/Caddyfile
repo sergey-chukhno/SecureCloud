@@ -1,0 +1,48 @@
+# SecureCloud Hardened VPS Edge Reverse Proxy (Caddy 2.8 — OBS-007)
+# Terminates TLS 1.3 strictly, enforces security headers and CIDR allowlisting
+# for internal admin interfaces (SOC Super-Admin HUD and Grafana).
+#
+# Modes via EDGE_TLS_MODE:
+#   - Public domain: set SOC_DOMAIN=soc.example.com, GRAFANA_DOMAIN=grafana.example.com,
+#                    EDGE_TLS_MODE=ops@example.com (free automated Let's Encrypt ACME)
+#   - Private IP/local smoke test: leave SOC_DOMAIN=https://:8444, GRAFANA_DOMAIN=https://:8445,
+#                    EDGE_TLS_MODE=internal (Caddy self-signed internal CA)
+
+{
+	email {$EDGE_ACME_EMAIL:ops@securecloud.local}
+	default_sni {$EDGE_DEFAULT_SNI:127.0.0.1}
+}
+
+(security_headers) {
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		-Server
+	}
+}
+
+(admin_allowlist) {
+	@denied not remote_ip {$SOC_ALLOWED_IPS:127.0.0.1/32 ::1/128 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16}
+	respond @denied "403 Forbidden: source IP not in SOC_ALLOWED_IPS allowlist" 403
+}
+
+{$SOC_DOMAIN:https://127.0.0.1:8444} {
+	tls {$EDGE_TLS_MODE:internal} {
+		protocols tls1.3
+	}
+	import security_headers
+	import admin_allowlist
+	reverse_proxy soc-dashboard:8080
+}
+
+{$GRAFANA_DOMAIN:https://127.0.0.1:8445} {
+	tls {$EDGE_TLS_MODE:internal} {
+		protocols tls1.3
+	}
+	import security_headers
+	import admin_allowlist
+	reverse_proxy grafana:3000
+}

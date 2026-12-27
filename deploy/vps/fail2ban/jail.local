@@ -1,0 +1,26 @@
+# SecureCloud Fail2Ban Policy (OBS-007)
+# Installed to /etc/fail2ban/jail.local by deploy/vps/harden-vps.sh
+
+[DEFAULT]
+bantime = 1h
+findtime = 10m
+maxretry = 5
+backend = systemd
+banaction = ufw
+
+[sshd]
+enabled = true
+port = ssh
+maxretry = 5
+findtime = 10m
+bantime = 1h
+
+# Optional L3/L4 HTTP auth/rate-limit ban jail for Caddy JSON access logs.
+# Enable once Caddy JSON logging to /var/log/caddy/access.log is mounted and filter is configured.
+[securecloud-caddy-auth]
+enabled = false
+port = http,https,8444,8445
+logpath = /var/log/caddy/access.log
+maxretry = 15
+findtime = 2m
+bantime = 30m
