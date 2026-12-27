@@ -1,0 +1,83 @@
+# SecureCloud Prometheus Configuration — Hardened VPS Profile (OBS-007)
+# Scrapes all 5 C++20 microservices, Prometheus/Alertmanager self-metrics,
+# and host/container saturation exporters (node-exporter + cadvisor).
+
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+  external_labels:
+    cluster: securecloud
+    environment: vps
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets:
+            - alertmanager:9093
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+  - /etc/prometheus/alerts.vps.yml
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+        labels:
+          service: prometheus
+
+  - job_name: alertmanager
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["alertmanager:9093"]
+        labels:
+          service: alertmanager
+
+  - job_name: securecloud-gateway
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["gateway:9101"]
+        labels:
+          service: gateway
+
+  - job_name: securecloud-auth
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["auth:9102"]
+        labels:
+          service: auth
+
+  - job_name: securecloud-messaging
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["messaging:9103"]
+        labels:
+          service: messaging
+
+  - job_name: securecloud-files
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["files:9104"]
+        labels:
+          service: files
+
+  - job_name: securecloud-audit
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["audit:9105"]
+        labels:
+          service: audit
+
+  - job_name: node-exporter
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["node-exporter:9100"]
+        labels:
+          service: host
+
+  - job_name: cadvisor
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["cadvisor:8080"]
+        labels:
+          service: containers

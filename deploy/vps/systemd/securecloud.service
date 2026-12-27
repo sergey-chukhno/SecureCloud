@@ -1,0 +1,21 @@
+# SecureCloud Hardened VPS Boot Persistence Unit (OBS-007)
+# Install to /etc/systemd/system/securecloud.service and adjust WorkingDirectory if needed.
+# Enable with: sudo systemctl daemon-reload && sudo systemctl enable --now securecloud.service
+
+[Unit]
+Description=SecureCloud Hardened Stack (Microservices + Observability + Zero-Trust Edge)
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/opt/securecloud
+ExecStart=/usr/bin/docker compose -f deploy/compose/docker-compose.yml -f deploy/compose/docker-compose.observability.yml -f deploy/compose/docker-compose.vps.yml --env-file deploy/compose/.env.vps up -d
+ExecStop=/usr/bin/docker compose -f deploy/compose/docker-compose.yml -f deploy/compose/docker-compose.observability.yml -f deploy/compose/docker-compose.vps.yml --env-file deploy/compose/.env.vps down
+TimeoutStartSec=300
+TimeoutStopSec=120
+
+[Install]
+WantedBy=multi-user.target
