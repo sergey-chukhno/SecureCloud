@@ -1,7 +1,9 @@
 #include "delivery/durable_delivery_recovery_service.hpp"
 
 #include "domain/message_bucket.hpp"
+#include "util/zero_plaintext_guard.hpp"
 
+#include <iostream>
 #include <utility>
 
 namespace securecloud::messaging::delivery {
@@ -230,7 +232,14 @@ bool DurableDeliveryRecoveryService::is_running() const noexcept {
 void DurableDeliveryRecoveryService::background_worker_loop() {
     std::unique_lock<std::mutex> lock(cv_mutex_);
     while (running_.load()) {
-        run_recovery_cycle(background_candidate_devices_);
+        try {
+            run_recovery_cycle(background_candidate_devices_);
+        } catch (const std::exception& ex) {
+            std::cerr << "[SecureCloud] [DurableDeliveryRecoveryService] Exception in recovery loop: "
+                      << util::ZeroPlaintextGuard::sanitize_error_message(ex.what()) << '\n';
+        } catch (...) {
+            std::cerr << "[SecureCloud] [DurableDeliveryRecoveryService] Unknown exception in recovery loop\n";
+        }
         cv_.wait_for(lock, config_.sweep_interval, [this]() { return !running_.load(); });
     }
 }

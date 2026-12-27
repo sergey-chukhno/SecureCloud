@@ -4,12 +4,14 @@
 #include "delivery/mock_device_delivery_channel.hpp"
 #include "domain/delivery_types.hpp"
 #include "domain/message_bucket.hpp"
+#include "messaging/db/scylla_error_mapper.hpp"
 #include "messaging/repository/delivery_state_repository_interface.hpp"
 
 #include <chrono>
 #include <gtest/gtest.h>
 #include <memory>
 #include <mutex>
+#include <thread>
 #include <vector>
 
 namespace securecloud::messaging::delivery {
@@ -28,9 +30,20 @@ class MockDeliveryStateRepository final : public repository::IDeliveryStateRepos
         pending_.insert(pending_.end(), records.begin(), records.end());
     }
 
+    void inject_fetch_failures(int count, db::ScyllaErrorCode code, std::string msg) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        fetch_failures_remaining_ = count;
+        injected_error_code_ = code;
+        injected_error_msg_ = std::move(msg);
+    }
+
     std::vector<DeviceDeliveryRecord>
     fetch_pending_for_device(const DeviceId& device_id, const std::string& delivery_bucket, size_t limit) override {
         std::lock_guard<std::mutex> lock(mutex_);
+        if (fetch_failures_remaining_ > 0) {
+            --fetch_failures_remaining_;
+            throw db::ScyllaException(injected_error_code_, injected_error_msg_);
+        }
         std::vector<DeviceDeliveryRecord> result;
         for (const auto& rec : pending_) {
             if (rec.device_id == device_id && rec.delivery_bucket == delivery_bucket) {
@@ -82,6 +95,9 @@ class MockDeliveryStateRepository final : public repository::IDeliveryStateRepos
     std::mutex mutex_;
     std::vector<DeviceDeliveryRecord> pending_;
     std::vector<RecipientDeliveryState> recipient_states_;
+    int fetch_failures_remaining_{0};
+    db::ScyllaErrorCode injected_error_code_{db::ScyllaErrorCode::Timeout};
+    std::string injected_error_msg_;
 };
 
 class DurableDeliveryRecoveryServiceTest : public ::testing::Test {
@@ -283,6 +299,24 @@ TEST_F(DurableDeliveryRecoveryServiceTest, BackgroundSweeperThreadLifecycle) {
     EXPECT_TRUE(recovery_service_->is_running());
     recovery_service_->stop();
     EXPECT_FALSE(recovery_service_->is_running());
+}
+
+TEST_F(DurableDeliveryRecoveryServiceTest, BackgroundWorkerSurvivesTransientScyllaExceptionAndRecovers) {
+    config_.sweep_interval = std::chrono::milliseconds(10);
+    recovery_service_ =
+        std::make_unique<DurableDeliveryRecoveryService>(delivery_repo_, scheduler_, registry_, config_);
+
+    delivery_repo_->save_pending_deliveries({create_record(MessageId::generate_v7())});
+    delivery_repo_->inject_fetch_failures(2, db::ScyllaErrorCode::Timeout,
+                                          "ScyllaDB socket recv failed: Resource temporarily unavailable");
+
+    recovery_service_->start({device_id_});
+    for (int i = 0; i < 100 && scheduler_->global_queue_depth() < 1u; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    recovery_service_->stop();
+
+    EXPECT_GE(scheduler_->global_queue_depth(), 1u);
 }
 
 } // namespace
