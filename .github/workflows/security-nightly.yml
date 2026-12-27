@@ -57,3 +57,33 @@ jobs:
         if: always()
         run: |
           docker compose -f deploy/compose/docker-compose.yml down -v
+
+  observability-load-chaos-gate:
+    name: Live Observability Load & Chaos Gate (OBS-006)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Boot Full Stack + Observability Overlay & Run OBS-006 Gate
+        run: |
+          bash scripts/generate-dev-pki.sh
+          docker compose -f deploy/compose/docker-compose.yml \
+                         -f deploy/compose/docker-compose.observability.yml \
+                         up -d --build
+          python3 scripts/run-observability-load-chaos-gate.py --report-dir obs-gate-report
+
+      - name: Upload OBS-006 Evidence Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: obs-006-load-chaos-report
+          path: obs-gate-report/
+          retention-days: 30
+
+      - name: Teardown Full Stack
+        if: always()
+        run: |
+          docker compose -f deploy/compose/docker-compose.yml \
+                         -f deploy/compose/docker-compose.observability.yml \
+                         down -v
