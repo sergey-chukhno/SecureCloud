@@ -138,6 +138,22 @@ void AuditDiagnostics::log_connection_failure(std::string_view outbox_bucket, in
     emit_json(log_entry, true);
 }
 
+void AuditDiagnostics::log_storage_failure(std::string_view outbox_bucket, int32_t shard_id, std::string_view raw_error,
+                                           std::chrono::milliseconds backoff) {
+    nlohmann::json log_entry = {
+        {"timestamp", current_utc_iso8601()},
+        {"level", "WARN"},
+        {"service", "securecloud-messaging"},
+        {"component", "audit_relay"},
+        {"event", "outbox.storage_error"},
+        {"outbox_bucket", sanitize_diagnostic_text(outbox_bucket)},
+        {"shard_id", shard_id},
+        {"backoff_ms", backoff.count()},
+        {"error", sanitize_diagnostic_text(raw_error)},
+    };
+    emit_json(log_entry, true);
+}
+
 std::string AuditDiagnostics::render_prometheus_metrics() {
     return MessagingAuditMetrics::instance().to_prometheus_text();
 }

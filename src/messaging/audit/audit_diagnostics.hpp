@@ -35,6 +35,10 @@ class AuditDiagnostics {
                                        int32_t grpc_status_code, std::string_view raw_error,
                                        std::chrono::milliseconds backoff);
 
+    /// Emits a structured JSON warning on transient storage/repository failures (e.g., ScyllaDB timeout/disconnect).
+    static void log_storage_failure(std::string_view outbox_bucket, int32_t shard_id, std::string_view raw_error,
+                                    std::chrono::milliseconds backoff);
+
     /// Renders the complete Prometheus text payload for the internal diagnostics listener (127.0.0.1:9095/metrics).
     [[nodiscard]] static std::string render_prometheus_metrics();
 };

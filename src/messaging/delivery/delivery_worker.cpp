@@ -4,14 +4,20 @@
 #include "domain/audit_event.hpp"
 #include "domain/audit_event_id.hpp"
 #include "domain/message_bucket.hpp"
+#include "util/zero_plaintext_guard.hpp"
 
+#include <algorithm>
+#include <iostream>
 #include <nlohmann/json.hpp>
 #include <sstream>
+#include <thread>
 #include <utility>
 
 namespace securecloud::messaging::delivery {
 
 namespace {
+
+constexpr auto k_worker_error_backoff = std::chrono::milliseconds(100);
 
 void stage_delivery_failure_audit(repository::IMessagingAuditOutboxRepository* audit_repo,
                                   const domain::DeliveryTask& task, std::chrono::system_clock::time_point now,
@@ -92,7 +98,20 @@ bool DeliveryWorker::is_running() const noexcept {
 
 void DeliveryWorker::worker_loop() {
     while (running_.load(std::memory_order_acquire)) {
-        process_single_task(config_.poll_timeout);
+        try {
+            process_single_task(config_.poll_timeout);
+        } catch (const std::exception& ex) {
+            std::cerr << "[SecureCloud] [DeliveryWorker] Exception in worker loop: "
+                      << util::ZeroPlaintextGuard::sanitize_error_message(ex.what()) << '\n';
+            if (running_.load(std::memory_order_acquire)) {
+                std::this_thread::sleep_for(std::min(config_.poll_timeout, k_worker_error_backoff));
+            }
+        } catch (...) {
+            std::cerr << "[SecureCloud] [DeliveryWorker] Unknown exception in worker loop\n";
+            if (running_.load(std::memory_order_acquire)) {
+                std::this_thread::sleep_for(std::min(config_.poll_timeout, k_worker_error_backoff));
+            }
+        }
     }
 }
 

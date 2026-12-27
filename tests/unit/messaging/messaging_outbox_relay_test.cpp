@@ -3,6 +3,7 @@
 #include "audit/messaging_outbox_relay.hpp"
 #include "domain/audit_event.hpp"
 #include "domain/audit_event_id.hpp"
+#include "messaging/db/scylla_error_mapper.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -29,10 +30,28 @@ class ThreadSafeOutboxRepository final : public repository::IMessagingAuditOutbo
         leased_until_[record.event_id] = std::chrono::steady_clock::time_point::min();
     }
 
+    void inject_fetch_failures(int count, db::ScyllaErrorCode code, std::string msg) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        fetch_failures_remaining_ = count;
+        injected_error_code_ = code;
+        injected_error_msg_ = std::move(msg);
+    }
+
+    void inject_backlog_failures(int count, db::ScyllaErrorCode code, std::string msg) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        backlog_failures_remaining_ = count;
+        injected_error_code_ = code;
+        injected_error_msg_ = std::move(msg);
+    }
+
     std::vector<repository::AuditOutboxRecord> fetch_pending_events(const std::string& outbox_bucket, int32_t shard_id,
                                                                     size_t limit,
                                                                     std::chrono::seconds lease_duration) override {
         std::lock_guard<std::mutex> lock(mutex_);
+        if (fetch_failures_remaining_ > 0) {
+            --fetch_failures_remaining_;
+            throw db::ScyllaException(injected_error_code_, injected_error_msg_);
+        }
         const auto now = std::chrono::steady_clock::now();
         std::vector<repository::AuditOutboxRecord> out;
 
@@ -78,6 +97,10 @@ class ThreadSafeOutboxRepository final : public repository::IMessagingAuditOutbo
 
     size_t count_pending_backlog(const std::string& outbox_bucket, int32_t shard_id) override {
         std::lock_guard<std::mutex> lock(mutex_);
+        if (backlog_failures_remaining_ > 0) {
+            --backlog_failures_remaining_;
+            throw db::ScyllaException(injected_error_code_, injected_error_msg_);
+        }
         size_t count = 0;
         for (const auto& rec : records_) {
             if (rec.outbox_bucket == outbox_bucket && rec.shard_id == shard_id && rec.publish_status == "PENDING") {
@@ -122,6 +145,10 @@ class ThreadSafeOutboxRepository final : public repository::IMessagingAuditOutbo
     std::mutex mutex_;
     std::vector<repository::AuditOutboxRecord> records_;
     std::unordered_map<std::string, std::chrono::steady_clock::time_point> leased_until_;
+    int fetch_failures_remaining_{0};
+    int backlog_failures_remaining_{0};
+    db::ScyllaErrorCode injected_error_code_{db::ScyllaErrorCode::Timeout};
+    std::string injected_error_msg_;
 };
 
 class RecordingAuditClient final : public IMessagingAuditClient {
@@ -430,6 +457,48 @@ TEST_F(MessagingOutboxRelayTest, StartAndStopAreIdempotentAndDrainInFlightBatche
     relay.stop();
 
     EXPECT_EQ(repo->status_of(id_inflight), "PUBLISHED");
+}
+
+TEST_F(MessagingOutboxRelayTest, SurvivesTransientScyllaExceptionAndRecoversOnSubsequentPoll) {
+    auto repo = std::make_shared<ThreadSafeOutboxRepository>();
+    auto client = std::make_shared<RecordingAuditClient>();
+
+    const std::string id_recover = make_uuid_v7(601);
+    repo->enqueue_audit_event(make_record(id_recover, 0));
+    repo->inject_fetch_failures(2, db::ScyllaErrorCode::Timeout,
+                                "ScyllaDB socket recv failed: Resource temporarily unavailable");
+    repo->inject_backlog_failures(1, db::ScyllaErrorCode::Timeout,
+                                  "ScyllaDB socket recv failed: Resource temporarily unavailable");
+
+    OutboxRelayConfig cfg;
+    cfg.worker_threads = 1;
+    cfg.total_shards = 1;
+    cfg.base_backoff = std::chrono::milliseconds(5);
+    cfg.max_backoff = std::chrono::milliseconds(50);
+    cfg.active_poll_interval = std::chrono::milliseconds(2);
+    cfg.idle_poll_interval = std::chrono::milliseconds(5);
+
+    MessagingOutboxRelay relay(repo, client, cfg);
+    relay.start();
+
+    for (int i = 0; i < 200 && repo->status_of(id_recover) != "PUBLISHED"; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    relay.stop();
+
+    EXPECT_EQ(repo->status_of(id_recover), "PUBLISHED");
+
+    bool found_storage_error_log = false;
+    for (const auto& line : logs()) {
+        const auto parsed = nlohmann::json::parse(line);
+        if (parsed.value("event", "") == "outbox.storage_error") {
+            const std::string err = parsed.value("error", "");
+            if (err.find("Resource temporarily unavailable") != std::string::npos) {
+                found_storage_error_log = true;
+            }
+        }
+    }
+    EXPECT_TRUE(found_storage_error_log);
 }
 
 } // namespace

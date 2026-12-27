@@ -215,6 +215,8 @@ void ConnectionLifecycleManager::reaper_loop() {
             sweep_stale_connections();
         } catch (const std::exception& ex) {
             std::cerr << "[SecureCloud] [ConnectionLifecycleManager] Exception in reaper loop: " << ex.what() << "\n";
+        } catch (...) {
+            std::cerr << "[SecureCloud] [ConnectionLifecycleManager] Unknown exception in reaper loop\n";
         }
     }
 }

@@ -7,6 +7,7 @@
 #include "domain/delivery_types.hpp"
 #include "domain/message_bucket.hpp"
 #include "domain/outbox_event.hpp"
+#include "messaging/db/scylla_error_mapper.hpp"
 #include "messaging/repository/delivery_state_repository_interface.hpp"
 #include "messaging/repository/outbox_repository_interface.hpp"
 #include "service/delivery_service.hpp"
@@ -50,11 +51,22 @@ class InMemoryDeliveryStateRepo final : public repository::IDeliveryStateReposit
         return result;
     }
 
+    void inject_update_failures(int count, db::ScyllaErrorCode code, std::string msg) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        update_failures_remaining_ = count;
+        injected_error_code_ = code;
+        injected_error_msg_ = std::move(msg);
+    }
+
     void update_device_delivery_status(const DeviceId& device_id, const std::string& delivery_bucket,
                                        const std::chrono::system_clock::time_point& accepted_at,
                                        const MessageId& message_id, domain::DeliveryState state, int32_t attempt_count,
                                        std::optional<std::chrono::system_clock::time_point> next_retry) override {
         std::lock_guard<std::mutex> lock(mutex_);
+        if (update_failures_remaining_ > 0) {
+            --update_failures_remaining_;
+            throw db::ScyllaException(injected_error_code_, injected_error_msg_);
+        }
         for (auto& rec : pending_) {
             if (rec.device_id == device_id && rec.delivery_bucket == delivery_bucket &&
                 rec.accepted_at == accepted_at && rec.message_id == message_id) {
@@ -101,6 +113,9 @@ class InMemoryDeliveryStateRepo final : public repository::IDeliveryStateReposit
     std::vector<DeviceDeliveryRecord> pending_;
     std::vector<RecipientDeliveryState> recipient_states_;
     size_t ack_count_{0};
+    int update_failures_remaining_{0};
+    db::ScyllaErrorCode injected_error_code_{db::ScyllaErrorCode::Timeout};
+    std::string injected_error_msg_;
 };
 
 class InMemoryOutboxRepo final : public repository::IOutboxRepository {
@@ -663,6 +678,35 @@ TEST_F(OnlineDeliveryPipelineTest, Scenario10_ZeroPlaintextInvariantAudit) {
     EXPECT_EQ(delivered.envelope.iv.size(), 4u);
     EXPECT_EQ(delivered.envelope.auth_tag.size(), 4u);
     EXPECT_EQ(delivered.envelope.algorithm, domain::E2EAlgorithm::XChaCha20_Poly1305);
+}
+
+TEST_F(OnlineDeliveryPipelineTest, DeliveryWorkerSurvivesTransientScyllaExceptionAndContinuesDelivering) {
+    auto user_id = *UserId::from_string("0191ec4d-91b4-7b4d-b6a9-8e41e3d36001");
+    DeviceId device_id("0191ec4d-91b4-7b4d-b6a9-8e41e3d36002");
+    auto channel = std::make_shared<MockDeviceDeliveryChannel>(device_id, user_id);
+    registry_->register_channel(channel);
+
+    for (int i = 0; i < 2; ++i) {
+        domain::DeliveryTask task;
+        task.message_id = MessageId::generate_v7();
+        task.conversation_id = domain::ConversationId::generate_v7();
+        task.recipient_device_id = device_id;
+        task.recipient_user_id = user_id;
+        task.accepted_at = now_;
+        task.envelope.ciphertext_blob = "Opaque-Ciphertext";
+        scheduler_->schedule(std::move(task));
+    }
+
+    delivery_repo_->inject_update_failures(1, db::ScyllaErrorCode::Timeout,
+                                           "ScyllaDB socket recv failed: Resource temporarily unavailable");
+
+    worker_->start();
+    for (int i = 0; i < 100 && delivery_repo_->ack_count_ < 1u; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    worker_->stop();
+
+    EXPECT_GE(delivery_repo_->ack_count_, 1u);
 }
 
 } // namespace

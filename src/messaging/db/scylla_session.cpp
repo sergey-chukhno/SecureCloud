@@ -527,6 +527,9 @@ std::intptr_t connect_tcp_socket(const std::string& host, uint16_t port, uint32_
         const int tcp_nodelay = 1;
         (void)::setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&tcp_nodelay),
                            sizeof(tcp_nodelay));
+        const int keepalive = 1;
+        (void)::setsockopt(sock, SOL_SOCKET, SO_KEEPALIVE, reinterpret_cast<const char*>(&keepalive),
+                           sizeof(keepalive));
 
         u_long non_blocking = 1;
         (void)::ioctlsocket(sock, FIONBIO, &non_blocking);
@@ -620,6 +623,8 @@ std::intptr_t connect_tcp_socket(const std::string& host, uint16_t port, uint32_
 #endif
         int tcp_nodelay = 1;
         (void)::setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &tcp_nodelay, sizeof(tcp_nodelay));
+        int keepalive = 1;
+        (void)::setsockopt(fd, SOL_SOCKET, SO_KEEPALIVE, &keepalive, sizeof(keepalive));
 
         const int flags = ::fcntl(fd, F_GETFL, 0);
         if (flags >= 0) {

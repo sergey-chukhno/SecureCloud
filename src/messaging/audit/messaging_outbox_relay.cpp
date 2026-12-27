@@ -16,6 +16,8 @@ namespace securecloud::messaging::audit {
 
 namespace {
 
+constexpr int32_t k_max_backoff_attempt = 16;
+
 std::string to_upper_ascii(std::string_view input) {
     std::string out;
     out.reserve(input.size());
@@ -140,6 +142,7 @@ void MessagingOutboxRelay::worker_loop(uint32_t worker_index) {
     }
 
     size_t current_shard_idx = 0;
+    int32_t consecutive_storage_errors = 0;
     auto& metrics = MessagingAuditMetrics::instance();
 
     while (is_running_.load(std::memory_order_relaxed)) {
@@ -149,13 +152,30 @@ void MessagingOutboxRelay::worker_loop(uint32_t worker_index) {
         const std::string current_bucket = get_current_hourly_bucket();
         const std::string previous_bucket = get_previous_hourly_bucket();
 
-        processed_any |= process_shard(previous_bucket, shard_id);
-        processed_any |= process_shard(current_bucket, shard_id);
+        try {
+            processed_any |= process_shard(previous_bucket, shard_id);
+            processed_any |= process_shard(current_bucket, shard_id);
 
-        // Refresh per-shard backlog gauge across active + boundary buckets
-        const size_t pending_prev = repository_->count_pending_backlog(previous_bucket, shard_id);
-        const size_t pending_curr = repository_->count_pending_backlog(current_bucket, shard_id);
-        metrics.set_shard_backlog(shard_id, static_cast<int64_t>(pending_prev + pending_curr));
+            // Refresh per-shard backlog gauge across active + boundary buckets
+            const size_t pending_prev = repository_->count_pending_backlog(previous_bucket, shard_id);
+            const size_t pending_curr = repository_->count_pending_backlog(current_bucket, shard_id);
+            metrics.set_shard_backlog(shard_id, static_cast<int64_t>(pending_prev + pending_curr));
+            consecutive_storage_errors = 0;
+        } catch (const std::exception& ex) {
+            consecutive_storage_errors = std::min(consecutive_storage_errors + 1, k_max_backoff_attempt);
+            const auto backoff = calculate_backoff_with_jitter(consecutive_storage_errors);
+            AuditDiagnostics::log_storage_failure(current_bucket, shard_id, ex.what(), backoff);
+            current_shard_idx = (current_shard_idx + 1) % assigned_shards.size();
+            interruptible_wait(backoff);
+            continue;
+        } catch (...) {
+            consecutive_storage_errors = std::min(consecutive_storage_errors + 1, k_max_backoff_attempt);
+            const auto backoff = calculate_backoff_with_jitter(consecutive_storage_errors);
+            AuditDiagnostics::log_storage_failure(current_bucket, shard_id, "Unknown repository exception", backoff);
+            current_shard_idx = (current_shard_idx + 1) % assigned_shards.size();
+            interruptible_wait(backoff);
+            continue;
+        }
 
         current_shard_idx = (current_shard_idx + 1) % assigned_shards.size();
 
@@ -286,7 +306,8 @@ std::chrono::milliseconds MessagingOutboxRelay::calculate_backoff_with_jitter(in
     const double base_ms = static_cast<double>(std::max<int64_t>(1, config_.base_backoff.count()));
     const double max_ms = static_cast<double>(std::max<int64_t>(1, config_.max_backoff.count()));
 
-    const double backoff = std::min(max_ms, base_ms * std::pow(2.0, static_cast<double>(attempt_count)));
+    const int32_t clamped_attempt = std::clamp(attempt_count, 0, k_max_backoff_attempt);
+    const double backoff = std::min(max_ms, base_ms * std::pow(2.0, static_cast<double>(clamped_attempt)));
 
     thread_local std::mt19937 generator(std::random_device{}());
     std::uniform_real_distribution<double> distribution(0.8, 1.2);
